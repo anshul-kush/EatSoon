@@ -5,6 +5,7 @@ import com.eatsoon.app.data.local.AppDatabase
 import com.eatsoon.app.data.local.InventoryItemEntity
 import com.eatsoon.app.data.local.InventoryItemWithProduct
 import com.eatsoon.app.data.local.ProductEntity
+import com.eatsoon.app.domain.key.ItemKeyGenerator
 import com.eatsoon.app.domain.normalize.ProductNameNormalizer
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
@@ -29,15 +30,21 @@ class InventoryRepository(private val database: AppDatabase) {
         return productDao.searchSuggestions(norm)
     }
 
+    suspend fun suggestUniqueKey(productName: String): String {
+        val existingKeys = inventoryDao.getAllKeys()
+        return ItemKeyGenerator.generateUnique(productName, existingKeys)
+    }
+
     suspend fun saveItem(
         editId: String?,
+        rawItemKey: String,
         rawName: String,
         expiryYear: Int,
         expiryMonth: Int,
         quantity: Int,
         storageTag: String?,
         notes: String
-    ) {
+    ): Result<String> = runCatching {
         val display = ProductNameNormalizer.cleanDisplay(rawName)
         val normalized = ProductNameNormalizer.normalize(rawName)
         require(normalized.isNotEmpty()) { "Product name cannot be empty." }
@@ -47,6 +54,17 @@ class InventoryRepository(private val database: AppDatabase) {
         val nowIso = Instant.now().toString()
 
         database.withTransaction {
+            val cleanedKeyInput = ItemKeyGenerator.cleanKey(rawItemKey)
+            val finalKey = if (cleanedKeyInput.isEmpty()) {
+                ItemKeyGenerator.generateUnique(display, inventoryDao.getAllKeys())
+            } else {
+                val conflict = inventoryDao.findByKey(cleanedKeyInput)
+                if (conflict != null && conflict.id != editId) {
+                    throw IllegalArgumentException("Key \"$cleanedKeyInput\" is already used by another item.")
+                }
+                cleanedKeyInput
+            }
+
             val existingProduct = productDao.findByNormalized(normalized)
             val product = if (existingProduct != null) {
                 existingProduct.copy(
@@ -66,9 +84,10 @@ class InventoryRepository(private val database: AppDatabase) {
             }
 
             if (editId != null) {
-                val existing = inventoryDao.findById(editId) ?: return@withTransaction
+                val existing = inventoryDao.findById(editId) ?: error("Item not found.")
                 inventoryDao.update(
                     existing.copy(
+                        itemKey = finalKey,
                         productId = product.id,
                         expiryYear = expiryYear,
                         expiryMonth = expiryMonth,
@@ -81,6 +100,7 @@ class InventoryRepository(private val database: AppDatabase) {
                 inventoryDao.upsert(
                     InventoryItemEntity(
                         id = UUID.randomUUID().toString(),
+                        itemKey = finalKey,
                         productId = product.id,
                         expiryYear = expiryYear,
                         expiryMonth = expiryMonth,
@@ -93,6 +113,7 @@ class InventoryRepository(private val database: AppDatabase) {
                     )
                 )
             }
+            finalKey
         }
     }
 

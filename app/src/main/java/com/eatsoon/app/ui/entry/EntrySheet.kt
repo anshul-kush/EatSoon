@@ -63,6 +63,7 @@ fun EntrySheet(
     state: EntrySheetState,
     expiryInputMode: ExpiryInputMode,
     onDismiss: () -> Unit,
+    onKeyChange: (String) -> Unit,
     onNameChange: (String) -> Unit,
     onSelectSuggestion: (ProductEntity) -> Unit,
     onMmYyChange: (String) -> Unit,
@@ -229,6 +230,84 @@ fun EntrySheet(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Editable Unique Key (auto-assigned if left blank; editable for batch/shop references)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "UNIQUE KEY / REFERENCE",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.5.sp,
+                            color = palette.textSecondary
+                        )
+                        Text(
+                            text = if (state.editId == null) "Auto if blank" else "Editable",
+                            fontSize = 12.sp,
+                            color = palette.textTertiary
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(palette.card)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "#",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.blue,
+                                modifier = Modifier.padding(end = 6.dp)
+                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (state.itemKey.isEmpty()) {
+                                    Text(
+                                        text = if (state.suggestedKey.isNotBlank()) {
+                                            "Auto: ${state.suggestedKey} (or batch / shop ref)"
+                                        } else {
+                                            "Auto-generated (or batch / shop ref)"
+                                        },
+                                        fontSize = 15.sp,
+                                        color = palette.textTertiary
+                                    )
+                                }
+                                BasicTextField(
+                                    value = state.itemKey,
+                                    onValueChange = onKeyChange,
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        color = palette.textPrimary,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    cursorBrush = SolidColor(palette.blue),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                        if (state.itemKeyError != null) {
+                            Text(
+                                text = state.itemKeyError,
+                                fontSize = 12.sp,
+                                color = palette.red,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                            )
                         }
                     }
                 }

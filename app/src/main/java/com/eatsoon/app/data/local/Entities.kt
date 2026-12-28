@@ -37,12 +37,15 @@ data class ProductEntity(
     ],
     indices = [
         Index(value = ["product_id"]),
-        Index(value = ["status", "expiry_year", "expiry_month"])
+        Index(value = ["status", "expiry_year", "expiry_month"]),
+        Index(value = ["item_key"], unique = true)
     ]
 )
 data class InventoryItemEntity(
     @PrimaryKey
     val id: String,
+    @ColumnInfo(name = "item_key")
+    val itemKey: String,
     @ColumnInfo(name = "product_id")
     val productId: String,
     @ColumnInfo(name = "expiry_year")
@@ -67,6 +70,8 @@ data class InventoryItemEntity(
 
 data class InventoryItemWithProduct(
     val id: String,
+    @ColumnInfo(name = "item_key")
+    val itemKey: String,
     @ColumnInfo(name = "product_id")
     val productId: String,
     @ColumnInfo(name = "display_name")

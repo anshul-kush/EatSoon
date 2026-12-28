@@ -56,7 +56,7 @@ interface InventoryDao {
     @Query(
         """
         SELECT
-            i.id, i.product_id, p.display_name, p.normalized_name,
+            i.id, i.item_key, i.product_id, p.display_name, p.normalized_name,
             i.expiry_year, i.expiry_month, i.quantity, i.storage_tag,
             i.notes, i.status, i.created_at, i.archived_at
         FROM inventory_items i
@@ -70,7 +70,7 @@ interface InventoryDao {
     @Query(
         """
         SELECT
-            i.id, i.product_id, p.display_name, p.normalized_name,
+            i.id, i.item_key, i.product_id, p.display_name, p.normalized_name,
             i.expiry_year, i.expiry_month, i.quantity, i.storage_tag,
             i.notes, i.status, i.created_at, i.archived_at
         FROM inventory_items i
@@ -84,7 +84,7 @@ interface InventoryDao {
     @Query(
         """
         SELECT
-            i.id, i.product_id, p.display_name, p.normalized_name,
+            i.id, i.item_key, i.product_id, p.display_name, p.normalized_name,
             i.expiry_year, i.expiry_month, i.quantity, i.storage_tag,
             i.notes, i.status, i.created_at, i.archived_at
         FROM inventory_items i
@@ -94,6 +94,12 @@ interface InventoryDao {
         """
     )
     suspend fun getActiveWithProduct(): List<InventoryItemWithProduct>
+
+    @Query("SELECT item_key FROM inventory_items")
+    suspend fun getAllKeys(): List<String>
+
+    @Query("SELECT * FROM inventory_items WHERE UPPER(item_key) = UPPER(:key) LIMIT 1")
+    suspend fun findByKey(key: String): InventoryItemEntity?
 
     @Query("SELECT * FROM inventory_items")
     suspend fun getAllRaw(): List<InventoryItemEntity>

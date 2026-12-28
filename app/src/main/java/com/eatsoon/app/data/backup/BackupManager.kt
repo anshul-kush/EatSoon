@@ -6,6 +6,7 @@ import com.eatsoon.app.data.local.AppDatabase
 import com.eatsoon.app.data.local.InventoryItemEntity
 import com.eatsoon.app.data.local.ProductEntity
 import com.eatsoon.app.data.preferences.SettingsDataStore
+import com.eatsoon.app.domain.key.ItemKeyGenerator
 import com.eatsoon.app.domain.normalize.ProductNameNormalizer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -16,7 +17,7 @@ import java.time.Instant
 @Serializable
 data class BackupPayload(
     @SerialName("schema_version")
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     @SerialName("exported_at")
     val exportedAt: String,
     @SerialName("app_version")
@@ -64,6 +65,8 @@ data class BackupProduct(
 @Serializable
 data class BackupItem(
     val id: String,
+    @SerialName("item_key")
+    val itemKey: String = "",
     @SerialName("product_id")
     val productId: String,
     @SerialName("expiry_year")
@@ -102,7 +105,7 @@ class BackupManager(
         val nowIso = Instant.now().toString()
 
         val payload = BackupPayload(
-            schemaVersion = 1,
+            schemaVersion = 2,
             exportedAt = nowIso,
             appVersion = BuildConfig.VERSION_NAME,
             settings = BackupSettings(
@@ -128,6 +131,7 @@ class BackupManager(
             items = items.map {
                 BackupItem(
                     id = it.id,
+                    itemKey = it.itemKey,
                     productId = it.productId,
                     expiryYear = it.expiryYear,
                     expiryMonth = it.expiryMonth,
@@ -147,7 +151,7 @@ class BackupManager(
 
     suspend fun importFromJson(rawJson: String, mode: ImportMode): ImportSummary {
         val payload = json.decodeFromString<BackupPayload>(rawJson)
-        require(payload.schemaVersion == 1) { "Unsupported backup schema version: ${payload.schemaVersion}" }
+        require(payload.schemaVersion in 1..2) { "Unsupported backup schema version: ${payload.schemaVersion}" }
         payload.items.forEach { item ->
             require(item.expiryMonth in 1..12) { "Invalid expiry month ${item.expiryMonth} in backup." }
             require(item.quantity >= 1) { "Invalid quantity ${item.quantity} in backup." }
@@ -172,13 +176,24 @@ class BackupManager(
                 }.distinctBy { it.normalizedName }
 
                 val productIds = validProducts.map { it.id }.toSet()
+                val productNames = validProducts.associate { it.id to it.displayName }
                 productDao.upsertAll(validProducts)
 
+                val usedKeys = mutableSetOf<String>()
                 val validItems = payload.items
                     .filter { it.productId in productIds }
                     .map {
+                        val desiredKey = ItemKeyGenerator.cleanKey(it.itemKey)
+                        val resolvedKey = if (desiredKey.isNotEmpty() && ItemKeyGenerator.normalizeKey(desiredKey) !in usedKeys) {
+                            desiredKey
+                        } else {
+                            ItemKeyGenerator.generateUnique(productNames[it.productId] ?: "Item", usedKeys)
+                        }
+                        usedKeys.add(ItemKeyGenerator.normalizeKey(resolvedKey))
+
                         InventoryItemEntity(
                             id = it.id,
+                            itemKey = resolvedKey,
                             productId = it.productId,
                             expiryYear = it.expiryYear,
                             expiryMonth = it.expiryMonth,
@@ -236,12 +251,24 @@ class BackupManager(
                 }
 
                 var addedItems = 0
+                val usedKeys = inventoryDao.getAllKeys().map { ItemKeyGenerator.normalizeKey(it) }.toMutableSet()
+                val productNames = payload.products.associate { it.id to it.displayName }
                 for (incoming in payload.items) {
                     val mappedProductId = idRemap[incoming.productId] ?: continue
                     if (inventoryDao.findById(incoming.id) != null) continue
+
+                    val desiredKey = ItemKeyGenerator.cleanKey(incoming.itemKey)
+                    val resolvedKey = if (desiredKey.isNotEmpty() && ItemKeyGenerator.normalizeKey(desiredKey) !in usedKeys) {
+                        desiredKey
+                    } else {
+                        ItemKeyGenerator.generateUnique(productNames[incoming.productId] ?: "Item", usedKeys)
+                    }
+                    usedKeys.add(ItemKeyGenerator.normalizeKey(resolvedKey))
+
                     inventoryDao.upsert(
                         InventoryItemEntity(
                             id = incoming.id,
+                            itemKey = resolvedKey,
                             productId = mappedProductId,
                             expiryYear = incoming.expiryYear,
                             expiryMonth = incoming.expiryMonth,

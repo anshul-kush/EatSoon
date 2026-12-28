@@ -11,6 +11,7 @@ import com.eatsoon.app.data.preferences.ExpiryInputMode
 import com.eatsoon.app.data.preferences.HeaderLayoutMode
 import com.eatsoon.app.data.preferences.UserSettings
 import com.eatsoon.app.data.repository.UndoAction
+import com.eatsoon.app.data.updater.UpdateInfo
 import com.eatsoon.app.domain.expiry.ExpiryBucket
 import com.eatsoon.app.domain.expiry.ExpiryCalculator
 import com.eatsoon.app.notifications.ScheduleManager
@@ -29,6 +30,9 @@ enum class MainNavDestination { PANTRY, HISTORY, SETTINGS }
 data class EntrySheetState(
     val isOpen: Boolean = false,
     val editId: String? = null,
+    val itemKey: String = "",
+    val suggestedKey: String = "",
+    val itemKeyError: String? = null,
     val name: String = "",
     val mmYyText: String = "",
     val mmYyError: String? = null,
@@ -41,11 +45,22 @@ data class EntrySheetState(
     val suggestions: List<ProductEntity> = emptyList()
 )
 
+sealed interface UpdateDialogState {
+    data object Hidden : UpdateDialogState
+    data object Checking : UpdateDialogState
+    data class UpToDate(val currentVersion: String) : UpdateDialogState
+    data class Available(val info: UpdateInfo) : UpdateDialogState
+    data class Downloading(val info: UpdateInfo, val progress: Float) : UpdateDialogState
+    data class ReadyToInstall(val info: UpdateInfo, val needsPermission: Boolean) : UpdateDialogState
+    data class Error(val message: String) : UpdateDialogState
+}
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as EatSoonApp
     private val repository = app.repository
     private val settingsStore = app.settingsStore
     private val backupManager = app.backupManager
+    private val appUpdater = app.appUpdater
 
     val activeItems: StateFlow<List<InventoryItemWithProduct>> =
         repository.activeItemsFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -80,6 +95,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _bannerMessage = MutableStateFlow<String?>(null)
     val bannerMessage: StateFlow<String?> = _bannerMessage.asStateFlow()
 
+    private val _updateState = MutableStateFlow<UpdateDialogState>(UpdateDialogState.Hidden)
+    val updateState: StateFlow<UpdateDialogState> = _updateState.asStateFlow()
+
+    private var pendingApkFile: java.io.File? = null
     private var undoTimerJob: Job? = null
     private var bannerTimerJob: Job? = null
     private var hasAutoSelectedInitialBucket = false
@@ -126,6 +145,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val keepStorage = prefillStorage ?: _entrySheet.value.storageTag.ifBlank { "Pantry" }
         _entrySheet.value = EntrySheetState(
             isOpen = true,
+            itemKey = "",
+            suggestedKey = "",
             name = prefillName,
             pickerYear = defaultMonth.year,
             pickerMonth = defaultMonth.monthValue,
@@ -134,12 +155,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             quantity = 1,
             notes = ""
         )
+        if (prefillName.isNotBlank()) {
+            refreshSuggestedKey(prefillName)
+        }
     }
 
     fun openEditSheet(item: InventoryItemWithProduct) {
         _entrySheet.value = EntrySheetState(
             isOpen = true,
             editId = item.id,
+            itemKey = item.itemKey,
+            suggestedKey = item.itemKey,
             name = item.displayName,
             pickerYear = item.expiryYear,
             pickerMonth = item.expiryMonth,
@@ -151,11 +177,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeEntrySheet() {
-        _entrySheet.value = _entrySheet.value.copy(isOpen = false, savedFlash = null, mmYyError = null)
+        _entrySheet.value = _entrySheet.value.copy(
+            isOpen = false,
+            savedFlash = null,
+            mmYyError = null,
+            itemKeyError = null
+        )
+    }
+
+    fun updateEntryKey(raw: String) {
+        _entrySheet.value = _entrySheet.value.copy(itemKey = raw, itemKeyError = null)
+    }
+
+    private fun refreshSuggestedKey(name: String) {
+        if (_entrySheet.value.editId != null) return
+        viewModelScope.launch {
+            val suggestion = if (name.trim().isNotEmpty()) {
+                repository.suggestUniqueKey(name)
+            } else {
+                ""
+            }
+            if (_entrySheet.value.editId == null) {
+                _entrySheet.value = _entrySheet.value.copy(suggestedKey = suggestion)
+            }
+        }
     }
 
     fun updateEntryName(raw: String) {
         _entrySheet.value = _entrySheet.value.copy(name = raw, savedFlash = null)
+        refreshSuggestedKey(raw)
         viewModelScope.launch {
             val matches = if (raw.trim().length >= 1) {
                 repository.searchProductSuggestions(raw).filter {
@@ -174,6 +224,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             storageTag = product.defaultStorage ?: _entrySheet.value.storageTag,
             suggestions = emptyList()
         )
+        refreshSuggestedKey(product.displayName)
     }
 
     fun updateEntryMmYy(raw: String) {
@@ -282,8 +333,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            repository.saveItem(
+            val result = repository.saveItem(
                 editId = sh.editId,
+                rawItemKey = sh.itemKey,
                 rawName = name,
                 expiryYear = year,
                 expiryMonth = month,
@@ -291,24 +343,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 storageTag = sh.storageTag,
                 notes = sh.notes
             )
-            val targetBucket = ExpiryCalculator.classify(year, month)
-            _selectedBucket.value = targetBucket
-            _currentNav.value = MainNavDestination.PANTRY
+            result.onSuccess { assignedKey ->
+                val targetBucket = ExpiryCalculator.classify(year, month)
+                _selectedBucket.value = targetBucket
+                _currentNav.value = MainNavDestination.PANTRY
 
-            if (addAnother) {
-                val formatted = ExpiryCalculator.formatMMYY(year, month)
-                _entrySheet.value = sh.copy(
-                    editId = null,
-                    name = "",
-                    mmYyText = "",
-                    mmYyError = null,
-                    quantity = 1,
-                    notes = "",
-                    suggestions = emptyList(),
-                    savedFlash = "Saved $name ($formatted) — add next item"
+                if (addAnother) {
+                    val formatted = ExpiryCalculator.formatMMYY(year, month)
+                    _entrySheet.value = sh.copy(
+                        editId = null,
+                        itemKey = "",
+                        suggestedKey = "",
+                        itemKeyError = null,
+                        name = "",
+                        mmYyText = "",
+                        mmYyError = null,
+                        quantity = 1,
+                        notes = "",
+                        suggestions = emptyList(),
+                        savedFlash = "Saved $name [$assignedKey] ($formatted) — add next"
+                    )
+                } else {
+                    closeEntrySheet()
+                }
+            }.onFailure { err ->
+                _entrySheet.value = _entrySheet.value.copy(
+                    itemKeyError = err.message ?: "Could not save item."
                 )
-            } else {
-                closeEntrySheet()
             }
         }
     }
@@ -397,6 +458,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     showBanner("Import failed: ${e.message ?: "Invalid JSON"}")
                 }
         }
+    }
+
+    fun checkForUpdates() {
+        _updateState.value = UpdateDialogState.Checking
+        viewModelScope.launch {
+            appUpdater.checkLatestRelease()
+                .onSuccess { info ->
+                    _updateState.value = if (info.isNewer) {
+                        UpdateDialogState.Available(info)
+                    } else {
+                        UpdateDialogState.UpToDate(com.eatsoon.app.BuildConfig.VERSION_NAME)
+                    }
+                }
+                .onFailure { err ->
+                    _updateState.value = UpdateDialogState.Error(
+                        err.message ?: "Could not reach GitHub releases."
+                    )
+                }
+        }
+    }
+
+    fun startUpdateDownload(info: UpdateInfo) {
+        _updateState.value = UpdateDialogState.Downloading(info, 0f)
+        viewModelScope.launch {
+            appUpdater.downloadApk(info) { progress ->
+                _updateState.value = UpdateDialogState.Downloading(info, progress)
+            }.onSuccess { apkFile ->
+                pendingApkFile = apkFile
+                val needsPerm = !appUpdater.canInstallPackages()
+                _updateState.value = UpdateDialogState.ReadyToInstall(info, needsPerm)
+                if (!needsPerm) {
+                    appUpdater.launchInstaller(apkFile)
+                        .onFailure { e ->
+                            _updateState.value = UpdateDialogState.Error("Installer failed: ${e.message}")
+                        }
+                }
+            }.onFailure { err ->
+                _updateState.value = UpdateDialogState.Error(
+                    err.message ?: "Download failed."
+                )
+            }
+        }
+    }
+
+    fun installDownloadedUpdate() {
+        val file = pendingApkFile ?: return
+        if (!appUpdater.canInstallPackages()) {
+            app.startActivity(appUpdater.createInstallPermissionIntent())
+            return
+        }
+        appUpdater.launchInstaller(file)
+            .onFailure { e ->
+                _updateState.value = UpdateDialogState.Error("Installer failed: ${e.message}")
+            }
+    }
+
+    fun dismissUpdateDialog() {
+        _updateState.value = UpdateDialogState.Hidden
     }
 
     fun showBanner(message: String) {

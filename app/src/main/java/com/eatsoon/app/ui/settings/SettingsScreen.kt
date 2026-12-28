@@ -21,8 +21,10 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,10 +40,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eatsoon.app.BuildConfig
 import com.eatsoon.app.data.local.ProductEntity
 import com.eatsoon.app.data.preferences.ExpiryInputMode
 import com.eatsoon.app.data.preferences.HeaderLayoutMode
 import com.eatsoon.app.data.preferences.UserSettings
+import com.eatsoon.app.data.updater.UpdateInfo
+import com.eatsoon.app.ui.UpdateDialogState
 import com.eatsoon.app.ui.components.IosSwitch
 import com.eatsoon.app.ui.theme.EatSoonTheme
 import com.eatsoon.app.ui.theme.iosPressable
@@ -71,6 +76,7 @@ private fun formatTime12h(hour: Int, minute: Int): String {
 fun SettingsScreen(
     settings: UserSettings,
     products: List<ProductEntity>,
+    updateState: UpdateDialogState,
     onToggleWeeklyDigest: (Boolean) -> Unit,
     onUpdateDigestSchedule: (dayOfWeek: Int, hour: Int, minute: Int) -> Unit,
     onToggleSameMonthEscalation: (Boolean) -> Unit,
@@ -79,6 +85,10 @@ fun SettingsScreen(
     onSetHeaderLayoutMode: (HeaderLayoutMode) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onStartUpdateDownload: (UpdateInfo) -> Unit,
+    onInstallDownloadedUpdate: () -> Unit,
+    onDismissUpdateDialog: () -> Unit,
     onRenameProduct: (id: String, newName: String, onError: (String) -> Unit) -> Unit,
     onDeleteProduct: (id: String) -> Unit,
     contentPadding: PaddingValues
@@ -264,6 +274,28 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(20.dp))
         }
 
+        // Updates section (GitHub Releases in-place update preserving local data)
+        item {
+            SectionHeader("APP UPDATES")
+            GroupedCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onCheckForUpdates() }
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Check for Updates", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = palette.blue)
+                        Text("Current: v${BuildConfig.VERSION_NAME} · Preserves local data", fontSize = 12.sp, color = palette.textSecondary)
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.textTertiary)
+                }
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+
         // Privacy info footer
         item {
             Column(
@@ -274,9 +306,9 @@ fun SettingsScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text("100% Offline & Private", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+                Text("Local-First & Private", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
                 Text(
-                    "EatSoon stores everything locally with zero cloud accounts and zero INTERNET permission. Camera OCR runs entirely on-device using bundled Google ML Kit.",
+                    "All pantry data stays locally on your device with zero accounts or cloud sync. Camera OCR runs on-device via bundled Google ML Kit. Network access is only used when you tap Check for Updates.",
                     fontSize = 12.sp,
                     color = palette.textSecondary,
                     lineHeight = 17.sp
@@ -307,6 +339,136 @@ fun SettingsScreen(
             },
             onDismiss = { showEscalationDayDialog = false }
         )
+    }
+
+    when (val u = updateState) {
+        UpdateDialogState.Hidden -> Unit
+        UpdateDialogState.Checking -> {
+            AlertDialog(
+                onDismissRequest = onDismissUpdateDialog,
+                containerColor = palette.card,
+                title = { Text("Checking GitHub...", color = palette.textPrimary) },
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(color = palette.blue, modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                        Text("Looking for the latest EatSoon release.", color = palette.textSecondary, fontSize = 14.sp)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = onDismissUpdateDialog) { Text("Cancel", color = palette.textSecondary) }
+                }
+            )
+        }
+        is UpdateDialogState.UpToDate -> {
+            AlertDialog(
+                onDismissRequest = onDismissUpdateDialog,
+                containerColor = palette.card,
+                title = { Text("You're up to date", color = palette.textPrimary) },
+                text = { Text("EatSoon v${u.currentVersion} is the latest release on GitHub.", color = palette.textSecondary, fontSize = 14.sp) },
+                confirmButton = {
+                    TextButton(onClick = onDismissUpdateDialog) { Text("OK", color = palette.blue) }
+                }
+            )
+        }
+        is UpdateDialogState.Available -> {
+            val sizeMb = "%.1f MB".format(Locale.US, u.info.apkSizeBytes / (1024.0 * 1024.0))
+            AlertDialog(
+                onDismissRequest = onDismissUpdateDialog,
+                containerColor = palette.card,
+                title = { Text("Update Available: ${u.info.tagName}", color = palette.textPrimary) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "${u.info.title} ($sizeMb)",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary
+                        )
+                        if (u.info.releaseNotes.isNotBlank()) {
+                            Text(
+                                u.info.releaseNotes.take(360),
+                                fontSize = 12.sp,
+                                color = palette.textSecondary,
+                                lineHeight = 16.sp
+                            )
+                        }
+                        Text(
+                            "Installs in-place and preserves all pantry items, keys, and settings.",
+                            fontSize = 12.sp,
+                            color = palette.greenText
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismissUpdateDialog) { Text("Later", color = palette.textSecondary) }
+                },
+                confirmButton = {
+                    TextButton(onClick = { onStartUpdateDownload(u.info) }) {
+                        Text("Download & Update", color = palette.blue, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            )
+        }
+        is UpdateDialogState.Downloading -> {
+            val pct = (u.progress * 100).toInt()
+            AlertDialog(
+                onDismissRequest = {},
+                containerColor = palette.card,
+                title = { Text("Downloading ${u.info.tagName}…", color = palette.textPrimary) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LinearProgressIndicator(
+                            progress = { u.progress },
+                            color = palette.blue,
+                            trackColor = palette.pill,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("$pct% complete", fontSize = 13.sp, color = palette.textSecondary)
+                    }
+                },
+                confirmButton = {}
+            )
+        }
+        is UpdateDialogState.ReadyToInstall -> {
+            AlertDialog(
+                onDismissRequest = onDismissUpdateDialog,
+                containerColor = palette.card,
+                title = { Text("Ready to Install", color = palette.textPrimary) },
+                text = {
+                    Text(
+                        if (u.needsPermission) {
+                            "Allow EatSoon to install unknown apps in Android settings, then tap Install to upgrade while keeping all your data."
+                        } else {
+                            "Tap Install to launch the Android updater. Your existing pantry data and keys will be preserved."
+                        },
+                        color = palette.textSecondary,
+                        fontSize = 14.sp
+                    )
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismissUpdateDialog) { Text("Close", color = palette.textSecondary) }
+                },
+                confirmButton = {
+                    TextButton(onClick = onInstallDownloadedUpdate) {
+                        Text(if (u.needsPermission) "Grant & Install" else "Install", color = palette.blue, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            )
+        }
+        is UpdateDialogState.Error -> {
+            AlertDialog(
+                onDismissRequest = onDismissUpdateDialog,
+                containerColor = palette.card,
+                title = { Text("Update Check Failed", color = palette.textPrimary) },
+                text = { Text(u.message, color = palette.textSecondary, fontSize = 14.sp) },
+                confirmButton = {
+                    TextButton(onClick = onDismissUpdateDialog) { Text("OK", color = palette.blue) }
+                }
+            )
+        }
     }
 
     if (showCatalogDialog) {

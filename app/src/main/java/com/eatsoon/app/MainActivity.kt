@@ -120,6 +120,7 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
     val isScannerOpen by viewModel.isScannerOpen.collectAsStateWithLifecycle()
     val undoAction by viewModel.undoAction.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.bannerMessage.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
 
     var pendingImportJson by remember { mutableStateOf<String?>(null) }
 
@@ -207,6 +208,7 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
                 MainNavDestination.SETTINGS -> SettingsScreen(
                     settings = settings,
                     products = products,
+                    updateState = updateState,
                     onToggleWeeklyDigest = viewModel::toggleWeeklyDigest,
                     onUpdateDigestSchedule = viewModel::updateWeeklyDigestSchedule,
                     onToggleSameMonthEscalation = viewModel::toggleSameMonthEscalation,
@@ -219,6 +221,10 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
                     onImportBackup = {
                         importLauncher.launch(arrayOf("application/json", "text/plain"))
                     },
+                    onCheckForUpdates = viewModel::checkForUpdates,
+                    onStartUpdateDownload = viewModel::startUpdateDownload,
+                    onInstallDownloadedUpdate = viewModel::installDownloadedUpdate,
+                    onDismissUpdateDialog = viewModel::dismissUpdateDialog,
                     onRenameProduct = viewModel::renameProduct,
                     onDeleteProduct = viewModel::deleteProduct,
                     contentPadding = innerPadding
@@ -326,6 +332,7 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
                 state = entrySheet,
                 expiryInputMode = settings.expiryInputMode,
                 onDismiss = viewModel::closeEntrySheet,
+                onKeyChange = viewModel::updateEntryKey,
                 onNameChange = viewModel::updateEntryName,
                 onSelectSuggestion = viewModel::applySuggestion,
                 onMmYyChange = viewModel::updateEntryMmYy,

@@ -5,6 +5,7 @@ import com.eatsoon.app.data.backup.BackupManager
 import com.eatsoon.app.data.local.AppDatabase
 import com.eatsoon.app.data.preferences.SettingsDataStore
 import com.eatsoon.app.data.repository.InventoryRepository
+import com.eatsoon.app.data.updater.AppUpdater
 import com.eatsoon.app.notifications.NotificationHelper
 import com.eatsoon.app.notifications.ScheduleManager
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,8 @@ class EatSoonApp : Application() {
         private set
     lateinit var backupManager: BackupManager
         private set
+    lateinit var appUpdater: AppUpdater
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -30,6 +33,7 @@ class EatSoonApp : Application() {
         settingsStore = SettingsDataStore(this)
         repository = InventoryRepository(database)
         backupManager = BackupManager(database, settingsStore)
+        appUpdater = AppUpdater(this)
 
         NotificationHelper.ensureChannel(this)
         applicationScope.launch {

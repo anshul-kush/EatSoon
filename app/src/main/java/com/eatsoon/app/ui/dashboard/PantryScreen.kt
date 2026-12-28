@@ -126,6 +126,7 @@ fun PantryScreen(
                 (item.storageTag?.equals(storageFilter, ignoreCase = true) == true)
             val matchesSearch = trimmed.isEmpty() ||
                 item.displayName.lowercase().contains(trimmed) ||
+                item.itemKey.lowercase().contains(trimmed) ||
                 item.notes.lowercase().contains(trimmed)
             matchesBucket && matchesStorage && matchesSearch
         }
@@ -255,7 +256,7 @@ fun PantryScreen(
                 Box(modifier = Modifier.weight(1f)) {
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = "Search all pantry items",
+                            text = "Search by name, key, or note",
                             fontSize = 15.sp,
                             color = palette.textSecondary
                         )
@@ -714,6 +715,9 @@ private fun SwipeablePantryRow(
                             }
                         }
                         val meta = buildString {
+                            append("#")
+                            append(item.itemKey)
+                            append(" · ")
                             append(item.storageTag ?: "Unassigned")
                             if (item.notes.isNotBlank()) {
                                 append(" · ")
@@ -724,6 +728,7 @@ private fun SwipeablePantryRow(
                             text = meta,
                             fontSize = 12.sp,
                             color = palette.textSecondary,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 2.dp)
