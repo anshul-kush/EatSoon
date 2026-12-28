@@ -206,6 +206,7 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
                     items = activeItems,
                     selectedBucket = selectedBucket,
                     storageFilter = storageFilter,
+                    storageSections = settings.storageSections,
                     headerLayoutMode = settings.headerLayoutMode,
                     onSelectBucket = viewModel::selectBucket,
                     onSelectStorageFilter = viewModel::selectStorageFilter,
@@ -235,6 +236,9 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
                     onSetHeaderLayoutMode = viewModel::setHeaderLayoutMode,
                     onSetThemeMode = viewModel::setThemeMode,
                     onToggleCameraScanner = viewModel::setCameraScannerEnabled,
+                    onAddStorageSection = viewModel::addStorageSection,
+                    onRemoveStorageSection = viewModel::removeStorageSection,
+                    onResetStorageSections = viewModel::resetStorageSections,
                     onExportBackup = {
                         exportLauncher.launch("eatsoon_backup_${LocalDate.now()}.json")
                     },
@@ -352,6 +356,7 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
                 state = entrySheet,
                 expiryInputMode = settings.expiryInputMode,
                 cameraScannerEnabled = settings.cameraScannerEnabled,
+                storageSections = settings.storageSections,
                 onDismiss = viewModel::closeEntrySheet,
                 onKeyChange = viewModel::updateEntryKey,
                 onNameChange = viewModel::updateEntryName,

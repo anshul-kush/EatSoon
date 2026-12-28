@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +90,9 @@ fun SettingsScreen(
     onSetHeaderLayoutMode: (HeaderLayoutMode) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onToggleCameraScanner: (Boolean) -> Unit,
+    onAddStorageSection: (String) -> String?,
+    onRemoveStorageSection: (String) -> Unit,
+    onResetStorageSections: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onCheckForUpdates: () -> Unit,
@@ -102,6 +108,9 @@ fun SettingsScreen(
 
     var showDigestDayDialog by remember { mutableStateOf(false) }
     var showEscalationDayDialog by remember { mutableStateOf(false) }
+    var showStorageDialog by remember { mutableStateOf(false) }
+    var newSectionName by remember { mutableStateOf("") }
+    var sectionError by remember { mutableStateOf<String?>(null) }
     var showCatalogDialog by remember { mutableStateOf(false) }
     var renamingProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -284,6 +293,16 @@ fun SettingsScreen(
                     }
                     IosSwitch(checked = settings.cameraScannerEnabled, onCheckedChange = onToggleCameraScanner)
                 }
+                InsetDivider()
+                SettingsRow(
+                    title = "Storage Sections",
+                    trailingValue = "${settings.storageSections.size} sections",
+                    onClick = {
+                        newSectionName = ""
+                        sectionError = null
+                        showStorageDialog = true
+                    }
+                )
                 InsetDivider()
                 SettingsRow(
                     title = "Product Catalog",
@@ -526,6 +545,107 @@ fun SettingsScreen(
                 }
             )
         }
+    }
+
+    if (showStorageDialog) {
+        AlertDialog(
+            onDismissRequest = { showStorageDialog = false },
+            containerColor = palette.card,
+            title = { Text("Storage Sections", color = palette.textPrimary) },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        "Add custom sections like Toiletries, Medicine, or Cleaning.",
+                        fontSize = 12.sp,
+                        color = palette.textSecondary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newSectionName,
+                            onValueChange = {
+                                newSectionName = it
+                                sectionError = null
+                            },
+                            singleLine = true,
+                            placeholder = { Text("e.g. Toiletries") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.blue)
+                                .iosPressable {
+                                    val err = onAddStorageSection(newSectionName)
+                                    if (err != null) {
+                                        sectionError = err
+                                    } else {
+                                        newSectionName = ""
+                                        sectionError = null
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Add", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (sectionError != null) {
+                        Text(sectionError!!, color = palette.red, fontSize = 12.sp)
+                    }
+                    HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+                    settings.storageSections.forEach { sec ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(sec, fontSize = 15.sp, color = palette.textPrimary)
+                            if (settings.storageSections.size > 1) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .iosPressable { onRemoveStorageSection(sec) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Remove $sec",
+                                        tint = palette.red,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        "Removing a section hides it from pickers; existing items keep their label.",
+                        fontSize = 11.sp,
+                        color = palette.textTertiary
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { onResetStorageSections() }) {
+                    Text("Reset Defaults", color = palette.textSecondary)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showStorageDialog = false }) {
+                    Text("Done", color = palette.blue, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
     }
 
     if (showCatalogDialog) {

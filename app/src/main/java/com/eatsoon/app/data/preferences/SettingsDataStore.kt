@@ -11,6 +11,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "eatsoon_settings")
 
@@ -58,10 +60,16 @@ data class UserSettings(
     val escalationDay: Int = 3,
     val cameraScannerEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val storageSections: List<String> = DEFAULT_STORAGE_SECTIONS,
     val lastBackupAt: String? = null
-)
+) {
+    companion object {
+        val DEFAULT_STORAGE_SECTIONS = listOf("Fridge", "Pantry", "Freezer")
+    }
+}
 
 class SettingsDataStore(private val context: Context) {
+    private val json = Json { ignoreUnknownKeys = true }
 
     private object Keys {
         val EXPIRY_INPUT_MODE = stringPreferencesKey("expiry_input_mode")
@@ -74,10 +82,23 @@ class SettingsDataStore(private val context: Context) {
         val ESCALATION_DAY = intPreferencesKey("escalation_day")
         val CAMERA_SCANNER_ENABLED = booleanPreferencesKey("camera_scanner_enabled")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val STORAGE_SECTIONS = stringPreferencesKey("storage_sections")
         val LAST_BACKUP_AT = stringPreferencesKey("last_backup_at")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
+        val rawSections = prefs[Keys.STORAGE_SECTIONS]
+        val sections = if (rawSections.isNullOrBlank()) {
+            UserSettings.DEFAULT_STORAGE_SECTIONS
+        } else {
+            runCatching { json.decodeFromString<List<String>>(rawSections) }
+                .getOrNull()
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() && !it.equals("None", ignoreCase = true) && !it.equals("All", ignoreCase = true) }
+                ?.distinctBy { it.lowercase() }
+                ?.takeIf { it.isNotEmpty() }
+                ?: UserSettings.DEFAULT_STORAGE_SECTIONS
+        }
         UserSettings(
             expiryInputMode = ExpiryInputMode.from(prefs[Keys.EXPIRY_INPUT_MODE]),
             headerLayoutMode = HeaderLayoutMode.from(prefs[Keys.HEADER_LAYOUT_MODE]),
@@ -89,6 +110,7 @@ class SettingsDataStore(private val context: Context) {
             escalationDay = prefs[Keys.ESCALATION_DAY] ?: 3,
             cameraScannerEnabled = prefs[Keys.CAMERA_SCANNER_ENABLED] ?: false,
             themeMode = ThemeMode.from(prefs[Keys.THEME_MODE]),
+            storageSections = sections,
             lastBackupAt = prefs[Keys.LAST_BACKUP_AT]
         )
     }
@@ -131,6 +153,15 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.value }
     }
 
+    suspend fun setStorageSections(sections: List<String>) {
+        val cleaned = sections
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.equals("None", ignoreCase = true) && !it.equals("All", ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+            .ifEmpty { UserSettings.DEFAULT_STORAGE_SECTIONS }
+        context.dataStore.edit { it[Keys.STORAGE_SECTIONS] = json.encodeToString(cleaned) }
+    }
+
     suspend fun setLastBackupAt(isoTimestamp: String) {
         context.dataStore.edit { it[Keys.LAST_BACKUP_AT] = isoTimestamp }
     }
@@ -145,8 +176,14 @@ class SettingsDataStore(private val context: Context) {
         sameMonthEscalationEnabled: Boolean,
         escalationDay: Int,
         cameraScannerEnabled: Boolean,
-        themeMode: String
+        themeMode: String,
+        storageSections: List<String>
     ) {
+        val cleanedSections = storageSections
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.equals("None", ignoreCase = true) && !it.equals("All", ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+            .ifEmpty { UserSettings.DEFAULT_STORAGE_SECTIONS }
         context.dataStore.edit {
             it[Keys.EXPIRY_INPUT_MODE] = ExpiryInputMode.from(expiryInputMode).value
             it[Keys.HEADER_LAYOUT_MODE] = HeaderLayoutMode.from(headerLayoutMode).value
@@ -158,6 +195,7 @@ class SettingsDataStore(private val context: Context) {
             it[Keys.ESCALATION_DAY] = escalationDay.coerceIn(1, 7)
             it[Keys.CAMERA_SCANNER_ENABLED] = cameraScannerEnabled
             it[Keys.THEME_MODE] = ThemeMode.from(themeMode).value
+            it[Keys.STORAGE_SECTIONS] = json.encodeToString(cleanedSections)
         }
     }
 }

@@ -2,6 +2,7 @@ package com.eatsoon.app.ui.entry
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +65,7 @@ fun EntrySheet(
     state: EntrySheetState,
     expiryInputMode: ExpiryInputMode,
     cameraScannerEnabled: Boolean,
+    storageSections: List<String>,
     onDismiss: () -> Unit,
     onKeyChange: (String) -> Unit,
     onNameChange: (String) -> Unit,
@@ -615,33 +617,72 @@ fun EntrySheet(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(text = "Storage", fontSize = 15.sp, color = palette.textPrimary)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(palette.pill)
-                                .padding(3.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            listOf("None", "Fridge", "Pantry", "Freezer").forEach { tag ->
-                                val active = state.storageTag == tag
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(if (active) palette.blue else Color.Transparent)
-                                        .iosPressable { onStorageChange(tag) }
-                                        .padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = tag,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        color = if (active) Color.White else palette.textSecondary
-                                    )
+                        val options = buildList {
+                            add("None")
+                            addAll(storageSections)
+                            if (state.storageTag.isNotBlank() &&
+                                state.storageTag != "None" &&
+                                storageSections.none { it.equals(state.storageTag, ignoreCase = true) }
+                            ) {
+                                add(state.storageTag)
+                            }
+                        }
+                        if (options.size <= 4) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.pill)
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                options.forEach { tag ->
+                                    val active = state.storageTag == tag
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(if (active) palette.blue else Color.Transparent)
+                                            .iosPressable { onStorageChange(tag) }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = tag,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            color = if (active) Color.White else palette.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                options.forEach { tag ->
+                                    val active = state.storageTag == tag
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (active) palette.blue else palette.pill)
+                                            .iosPressable { onStorageChange(tag) }
+                                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            text = tag,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            color = if (active) Color.White else palette.textSecondary
+                                        )
+                                    }
                                 }
                             }
                         }

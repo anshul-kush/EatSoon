@@ -347,6 +347,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsStore.setThemeMode(mode) }
     }
 
+    fun addStorageSection(rawName: String): String? {
+        val cleaned = rawName.trim().replace(Regex("\\s+"), " ")
+        if (cleaned.isEmpty()) return "Enter a section name."
+        if (cleaned.equals("None", ignoreCase = true) || cleaned.equals("All", ignoreCase = true)) {
+            return "\"$cleaned\" is reserved."
+        }
+        val current = settings.value.storageSections
+        if (current.any { it.equals(cleaned, ignoreCase = true) }) {
+            return "\"$cleaned\" already exists."
+        }
+        viewModelScope.launch {
+            settingsStore.setStorageSections(current + cleaned)
+        }
+        return null
+    }
+
+    fun removeStorageSection(section: String) {
+        val current = settings.value.storageSections
+        if (current.size <= 1) return
+        val next = current.filterNot { it.equals(section, ignoreCase = true) }
+        if (_storageFilter.value.equals(section, ignoreCase = true)) {
+            _storageFilter.value = "All"
+        }
+        viewModelScope.launch {
+            settingsStore.setStorageSections(next)
+        }
+    }
+
+    fun resetStorageSections() {
+        _storageFilter.value = "All"
+        viewModelScope.launch {
+            settingsStore.setStorageSections(UserSettings.DEFAULT_STORAGE_SECTIONS)
+        }
+    }
+
     fun updateEntryStorage(tag: String) {
         _entrySheet.value = _entrySheet.value.copy(storageTag = tag)
     }

@@ -6,6 +6,7 @@ import com.eatsoon.app.data.local.AppDatabase
 import com.eatsoon.app.data.local.InventoryItemEntity
 import com.eatsoon.app.data.local.ProductEntity
 import com.eatsoon.app.data.preferences.SettingsDataStore
+import com.eatsoon.app.data.preferences.UserSettings
 import com.eatsoon.app.domain.key.ItemKeyGenerator
 import com.eatsoon.app.domain.normalize.ProductNameNormalizer
 import kotlinx.serialization.SerialName
@@ -48,7 +49,9 @@ data class BackupSettings(
     @SerialName("camera_scanner_enabled")
     val cameraScannerEnabled: Boolean = false,
     @SerialName("theme_mode")
-    val themeMode: String = "system"
+    val themeMode: String = "system",
+    @SerialName("storage_sections")
+    val storageSections: List<String> = UserSettings.DEFAULT_STORAGE_SECTIONS
 )
 
 @Serializable
@@ -122,7 +125,8 @@ class BackupManager(
                 sameMonthEscalationEnabled = settings.sameMonthEscalationEnabled,
                 escalationDay = settings.escalationDay,
                 cameraScannerEnabled = settings.cameraScannerEnabled,
-                themeMode = settings.themeMode.value
+                themeMode = settings.themeMode.value,
+                storageSections = settings.storageSections
             ),
             products = products.map {
                 BackupProduct(
@@ -228,7 +232,8 @@ class BackupManager(
                     sameMonthEscalationEnabled = s.sameMonthEscalationEnabled,
                     escalationDay = s.escalationDay,
                     cameraScannerEnabled = s.cameraScannerEnabled,
-                    themeMode = s.themeMode
+                    themeMode = s.themeMode,
+                    storageSections = s.storageSections
                 )
                 ImportSummary(validProducts.size, validItems.size)
             } else {

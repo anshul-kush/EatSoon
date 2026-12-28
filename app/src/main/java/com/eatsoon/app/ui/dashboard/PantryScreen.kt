@@ -86,6 +86,7 @@ fun PantryScreen(
     items: List<InventoryItemWithProduct>,
     selectedBucket: ExpiryBucket,
     storageFilter: String,
+    storageSections: List<String>,
     headerLayoutMode: HeaderLayoutMode,
     onSelectBucket: (ExpiryBucket) -> Unit,
     onSelectStorageFilter: (String) -> Unit,
@@ -294,7 +295,7 @@ fun PantryScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("All", "Fridge", "Pantry", "Freezer").forEach { tag ->
+                (listOf("All") + storageSections).forEach { tag ->
                     val active = storageFilter == tag
                     Box(
                         modifier = Modifier
