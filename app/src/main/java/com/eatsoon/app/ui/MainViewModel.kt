@@ -27,6 +27,8 @@ import java.time.YearMonth
 
 enum class MainNavDestination { PANTRY, HISTORY, SETTINGS }
 
+enum class DateEntryKind { EXPIRY, MFG_PLUS_LIFE }
+
 data class EntrySheetState(
     val isOpen: Boolean = false,
     val editId: String? = null,
@@ -34,10 +36,15 @@ data class EntrySheetState(
     val suggestedKey: String = "",
     val itemKeyError: String? = null,
     val name: String = "",
+    val dateEntryKind: DateEntryKind = DateEntryKind.EXPIRY,
     val mmYyText: String = "",
     val mmYyError: String? = null,
     val pickerYear: Int = YearMonth.now().year,
     val pickerMonth: Int = YearMonth.now().monthValue,
+    val mfgMmYyText: String = "",
+    val mfgPickerYear: Int = YearMonth.now().year,
+    val mfgPickerMonth: Int = YearMonth.now().monthValue,
+    val shelfLifeMonthsText: String = "36",
     val storageTag: String = "Pantry",
     val quantity: Int = 1,
     val notes: String = "",
@@ -235,19 +242,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             null
         }
-        _entrySheet.value = _entrySheet.value.copy(
-            mmYyText = masked,
-            mmYyError = error,
-            pickerYear = parsed?.first ?: _entrySheet.value.pickerYear,
-            pickerMonth = parsed?.second ?: _entrySheet.value.pickerMonth
-        )
+        val sh = _entrySheet.value
+        _entrySheet.value = if (sh.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE) {
+            sh.copy(
+                mfgMmYyText = masked,
+                mmYyError = error,
+                mfgPickerYear = parsed?.first ?: sh.mfgPickerYear,
+                mfgPickerMonth = parsed?.second ?: sh.mfgPickerMonth
+            )
+        } else {
+            sh.copy(
+                mmYyText = masked,
+                mmYyError = error,
+                pickerYear = parsed?.first ?: sh.pickerYear,
+                pickerMonth = parsed?.second ?: sh.pickerMonth
+            )
+        }
     }
 
     fun updateEntryPicker(year: Int, month: Int) {
+        val sh = _entrySheet.value
+        _entrySheet.value = if (sh.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE) {
+            sh.copy(
+                mfgPickerYear = year,
+                mfgPickerMonth = month,
+                mfgMmYyText = ExpiryCalculator.formatMMYY(year, month),
+                mmYyError = null
+            )
+        } else {
+            sh.copy(
+                pickerYear = year,
+                pickerMonth = month,
+                mmYyText = ExpiryCalculator.formatMMYY(year, month),
+                mmYyError = null
+            )
+        }
+    }
+
+    fun updateDateEntryKind(kind: DateEntryKind) {
         _entrySheet.value = _entrySheet.value.copy(
-            pickerYear = year,
-            pickerMonth = month,
-            mmYyText = ExpiryCalculator.formatMMYY(year, month),
+            dateEntryKind = kind,
+            mmYyError = null
+        )
+    }
+
+    fun updateShelfLifeMonths(raw: String) {
+        val digits = raw.filter { it.isDigit() }.take(3)
+        _entrySheet.value = _entrySheet.value.copy(
+            shelfLifeMonthsText = digits,
             mmYyError = null
         )
     }
@@ -256,16 +298,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val currentMode = settings.value.expiryInputMode
         val sh = _entrySheet.value
         val nextMode = if (currentMode == ExpiryInputMode.KEYBOARD) {
-            val parsed = ExpiryCalculator.parseMMYY(sh.mmYyText)
-            if (parsed != null) {
-                _entrySheet.value = sh.copy(pickerYear = parsed.first, pickerMonth = parsed.second, mmYyError = null)
+            if (sh.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE) {
+                val parsed = ExpiryCalculator.parseMMYY(sh.mfgMmYyText)
+                if (parsed != null) {
+                    _entrySheet.value = sh.copy(mfgPickerYear = parsed.first, mfgPickerMonth = parsed.second, mmYyError = null)
+                }
+            } else {
+                val parsed = ExpiryCalculator.parseMMYY(sh.mmYyText)
+                if (parsed != null) {
+                    _entrySheet.value = sh.copy(pickerYear = parsed.first, pickerMonth = parsed.second, mmYyError = null)
+                }
             }
             ExpiryInputMode.PICKER
         } else {
-            _entrySheet.value = sh.copy(
-                mmYyText = ExpiryCalculator.formatMMYY(sh.pickerYear, sh.pickerMonth),
-                mmYyError = null
-            )
+            if (sh.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE) {
+                _entrySheet.value = sh.copy(
+                    mfgMmYyText = ExpiryCalculator.formatMMYY(sh.mfgPickerYear, sh.mfgPickerMonth),
+                    mmYyError = null
+                )
+            } else {
+                _entrySheet.value = sh.copy(
+                    mmYyText = ExpiryCalculator.formatMMYY(sh.pickerYear, sh.pickerMonth),
+                    mmYyError = null
+                )
+            }
             ExpiryInputMode.KEYBOARD
         }
         viewModelScope.launch { settingsStore.setExpiryInputMode(nextMode) }
@@ -277,6 +333,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHeaderLayoutMode(mode: HeaderLayoutMode) {
         viewModelScope.launch { settingsStore.setHeaderLayoutMode(mode) }
+    }
+
+    fun setCameraScannerEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setCameraScannerEnabled(enabled)
+            if (!enabled) _isScannerOpen.value = false
+        }
     }
 
     fun updateEntryStorage(tag: String) {
@@ -297,6 +360,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openScanner() {
+        if (!settings.value.cameraScannerEnabled) return
         _isScannerOpen.value = true
     }
 
@@ -305,12 +369,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun applyScannedDate(year: Int, month: Int) {
-        _entrySheet.value = _entrySheet.value.copy(
-            pickerYear = year,
-            pickerMonth = month,
-            mmYyText = ExpiryCalculator.formatMMYY(year, month),
-            mmYyError = null
-        )
+        val sh = _entrySheet.value
+        _entrySheet.value = if (sh.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE) {
+            sh.copy(
+                mfgPickerYear = year,
+                mfgPickerMonth = month,
+                mfgMmYyText = ExpiryCalculator.formatMMYY(year, month),
+                mmYyError = null
+            )
+        } else {
+            sh.copy(
+                pickerYear = year,
+                pickerMonth = month,
+                mmYyText = ExpiryCalculator.formatMMYY(year, month),
+                mmYyError = null
+            )
+        }
         _isScannerOpen.value = false
     }
 
@@ -323,13 +397,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val mode = settings.value.expiryInputMode
-        val (year, month) = if (mode == ExpiryInputMode.KEYBOARD) {
-            ExpiryCalculator.parseMMYY(sh.mmYyText) ?: run {
-                _entrySheet.value = sh.copy(mmYyError = "Enter expiry as MM/YY (month 01–12).")
+        val (year, month) = if (sh.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE) {
+            val mfg = if (mode == ExpiryInputMode.KEYBOARD) {
+                ExpiryCalculator.parseMMYY(sh.mfgMmYyText) ?: run {
+                    _entrySheet.value = sh.copy(mmYyError = "Enter MFG date as MM/YY (month 01–12).")
+                    return
+                }
+            } else {
+                sh.mfgPickerYear to sh.mfgPickerMonth
+            }
+            val months = sh.shelfLifeMonthsText.toIntOrNull()?.takeIf { it > 0 } ?: run {
+                _entrySheet.value = sh.copy(mmYyError = "Enter shelf life in months (e.g. 36).")
                 return
             }
+            ExpiryCalculator.addMonths(mfg.first, mfg.second, months)
         } else {
-            sh.pickerYear to sh.pickerMonth
+            if (mode == ExpiryInputMode.KEYBOARD) {
+                ExpiryCalculator.parseMMYY(sh.mmYyText) ?: run {
+                    _entrySheet.value = sh.copy(mmYyError = "Enter expiry as MM/YY (month 01–12).")
+                    return
+                }
+            } else {
+                sh.pickerYear to sh.pickerMonth
+            }
         }
 
         viewModelScope.launch {
@@ -357,6 +447,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         itemKeyError = null,
                         name = "",
                         mmYyText = "",
+                        mfgMmYyText = "",
                         mmYyError = null,
                         quantity = 1,
                         notes = "",

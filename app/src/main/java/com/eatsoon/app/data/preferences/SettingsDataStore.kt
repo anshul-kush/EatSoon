@@ -45,6 +45,7 @@ data class UserSettings(
     val sameMonthEscalationEnabled: Boolean = true,
     /** ISO day of week: default 3 = Wednesday */
     val escalationDay: Int = 3,
+    val cameraScannerEnabled: Boolean = true,
     val lastBackupAt: String? = null
 )
 
@@ -59,6 +60,7 @@ class SettingsDataStore(private val context: Context) {
         val WEEKLY_DIGEST_MINUTE = intPreferencesKey("weekly_digest_minute")
         val SAME_MONTH_ESCALATION = booleanPreferencesKey("same_month_escalation_enabled")
         val ESCALATION_DAY = intPreferencesKey("escalation_day")
+        val CAMERA_SCANNER_ENABLED = booleanPreferencesKey("camera_scanner_enabled")
         val LAST_BACKUP_AT = stringPreferencesKey("last_backup_at")
     }
 
@@ -72,6 +74,7 @@ class SettingsDataStore(private val context: Context) {
             weeklyDigestMinute = prefs[Keys.WEEKLY_DIGEST_MINUTE] ?: 0,
             sameMonthEscalationEnabled = prefs[Keys.SAME_MONTH_ESCALATION] ?: true,
             escalationDay = prefs[Keys.ESCALATION_DAY] ?: 3,
+            cameraScannerEnabled = prefs[Keys.CAMERA_SCANNER_ENABLED] ?: true,
             lastBackupAt = prefs[Keys.LAST_BACKUP_AT]
         )
     }
@@ -106,6 +109,10 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.ESCALATION_DAY] = dayOfWeek.coerceIn(1, 7) }
     }
 
+    suspend fun setCameraScannerEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.CAMERA_SCANNER_ENABLED] = enabled }
+    }
+
     suspend fun setLastBackupAt(isoTimestamp: String) {
         context.dataStore.edit { it[Keys.LAST_BACKUP_AT] = isoTimestamp }
     }
@@ -118,7 +125,8 @@ class SettingsDataStore(private val context: Context) {
         weeklyDigestHour: Int,
         weeklyDigestMinute: Int,
         sameMonthEscalationEnabled: Boolean,
-        escalationDay: Int
+        escalationDay: Int,
+        cameraScannerEnabled: Boolean
     ) {
         context.dataStore.edit {
             it[Keys.EXPIRY_INPUT_MODE] = ExpiryInputMode.from(expiryInputMode).value
@@ -129,6 +137,7 @@ class SettingsDataStore(private val context: Context) {
             it[Keys.WEEKLY_DIGEST_MINUTE] = weeklyDigestMinute.coerceIn(0, 59)
             it[Keys.SAME_MONTH_ESCALATION] = sameMonthEscalationEnabled
             it[Keys.ESCALATION_DAY] = escalationDay.coerceIn(1, 7)
+            it[Keys.CAMERA_SCANNER_ENABLED] = cameraScannerEnabled
         }
     }
 }

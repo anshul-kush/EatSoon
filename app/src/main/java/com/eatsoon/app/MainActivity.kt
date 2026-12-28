@@ -215,6 +215,7 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
                     onUpdateEscalationDay = viewModel::updateEscalationDay,
                     onSetExpiryInputMode = viewModel::setPreferredExpiryInputMode,
                     onSetHeaderLayoutMode = viewModel::setHeaderLayoutMode,
+                    onToggleCameraScanner = viewModel::setCameraScannerEnabled,
                     onExportBackup = {
                         exportLauncher.launch("eatsoon_backup_${LocalDate.now()}.json")
                     },
@@ -331,10 +332,13 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
             EntrySheet(
                 state = entrySheet,
                 expiryInputMode = settings.expiryInputMode,
+                cameraScannerEnabled = settings.cameraScannerEnabled,
                 onDismiss = viewModel::closeEntrySheet,
                 onKeyChange = viewModel::updateEntryKey,
                 onNameChange = viewModel::updateEntryName,
                 onSelectSuggestion = viewModel::applySuggestion,
+                onDateEntryKindChange = viewModel::updateDateEntryKind,
+                onShelfLifeChange = viewModel::updateShelfLifeMonths,
                 onMmYyChange = viewModel::updateEntryMmYy,
                 onPickerChange = viewModel::updateEntryPicker,
                 onToggleExpiryMode = viewModel::toggleExpiryInputMode,

@@ -36,4 +36,14 @@ class ExpiryCalculatorTest {
         assertNull(ExpiryCalculator.parseMMYY("13/28"))
         assertNull(ExpiryCalculator.parseMMYY("1/28"))
     }
+
+    @Test
+    fun addsShelfLifeMonthsToMfgDate() {
+        // Razor blade example: MFG 01/27 + Best before 36 months -> 01/30
+        assertEquals(2030 to 1, ExpiryCalculator.addMonths(2027, 1, 36))
+        // Rollover across years: MFG 10/26 + 6 months -> 04/27
+        assertEquals(2027 to 4, ExpiryCalculator.addMonths(2026, 10, 6))
+        // MFG 02/27 + 18 months -> 08/28
+        assertEquals(2028 to 8, ExpiryCalculator.addMonths(2027, 2, 18))
+    }
 }

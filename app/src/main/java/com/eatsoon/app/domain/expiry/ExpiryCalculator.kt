@@ -59,6 +59,16 @@ object ExpiryCalculator {
     }
 
     /**
+     * Adds [shelfLifeMonths] to a manufacturing (year, month) pair.
+     * Example: addMonths(2027, 1, 36) -> (2030, 1).
+     */
+    fun addMonths(mfgYear: Int, mfgMonth: Int, shelfLifeMonths: Int): Pair<Int, Int> {
+        val result = YearMonth.of(mfgYear, mfgMonth.coerceIn(1, 12))
+            .plusMonths(shelfLifeMonths.coerceAtLeast(0).toLong())
+        return result.year to result.monthValue
+    }
+
+    /**
      * Applies the auto-slash MM/YY mask to raw user input (e.g., "0128" -> "01/28").
      */
     fun formatMmYyInputMask(raw: String): String {

@@ -83,6 +83,7 @@ fun SettingsScreen(
     onUpdateEscalationDay: (Int) -> Unit,
     onSetExpiryInputMode: (ExpiryInputMode) -> Unit,
     onSetHeaderLayoutMode: (HeaderLayoutMode) -> Unit,
+    onToggleCameraScanner: (Boolean) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onCheckForUpdates: () -> Unit,
@@ -227,6 +228,20 @@ fun SettingsScreen(
                         onSetExpiryInputMode(next)
                     }
                 )
+                InsetDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Camera Date Scanner", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
+                        Text("Show OCR scan button when adding items", fontSize = 12.sp, color = palette.textSecondary)
+                    }
+                    IosSwitch(checked = settings.cameraScannerEnabled, onCheckedChange = onToggleCameraScanner)
+                }
                 InsetDivider()
                 SettingsRow(
                     title = "Product Catalog",

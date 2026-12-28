@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.eatsoon.app.data.local.ProductEntity
 import com.eatsoon.app.data.preferences.ExpiryInputMode
 import com.eatsoon.app.domain.expiry.ExpiryCalculator
+import com.eatsoon.app.ui.DateEntryKind
 import com.eatsoon.app.ui.EntrySheetState
 import com.eatsoon.app.ui.components.CupertinoMonthYearPicker
 import com.eatsoon.app.ui.theme.EatSoonTheme
@@ -62,10 +63,13 @@ import java.time.YearMonth
 fun EntrySheet(
     state: EntrySheetState,
     expiryInputMode: ExpiryInputMode,
+    cameraScannerEnabled: Boolean,
     onDismiss: () -> Unit,
     onKeyChange: (String) -> Unit,
     onNameChange: (String) -> Unit,
     onSelectSuggestion: (ProductEntity) -> Unit,
+    onDateEntryKindChange: (DateEntryKind) -> Unit,
+    onShelfLifeChange: (String) -> Unit,
     onMmYyChange: (String) -> Unit,
     onPickerChange: (year: Int, month: Int) -> Unit,
     onToggleExpiryMode: () -> Unit,
@@ -81,9 +85,32 @@ fun EntrySheet(
     val palette = EatSoonTheme.palette
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val currentYear = YearMonth.now().year
-    val years = remember(currentYear) { ((currentYear - 1)..(currentYear + 10)).toList() }
+    val years = remember(currentYear) { ((currentYear - 2)..(currentYear + 12)).toList() }
 
-    val parsedDate = if (expiryInputMode == ExpiryInputMode.KEYBOARD) {
+    val isMfgMode = state.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE
+    val activeMmYyText = if (isMfgMode) state.mfgMmYyText else state.mmYyText
+    val activePickerYear = if (isMfgMode) state.mfgPickerYear else state.pickerYear
+    val activePickerMonth = if (isMfgMode) state.mfgPickerMonth else state.pickerMonth
+
+    val computedMfgExpiry: Pair<Int, Int>? = if (isMfgMode) {
+        val mfg = if (expiryInputMode == ExpiryInputMode.KEYBOARD) {
+            ExpiryCalculator.parseMMYY(state.mfgMmYyText)
+        } else {
+            state.mfgPickerYear to state.mfgPickerMonth
+        }
+        val life = state.shelfLifeMonthsText.toIntOrNull()?.takeIf { it > 0 }
+        if (mfg != null && life != null) {
+            ExpiryCalculator.addMonths(mfg.first, mfg.second, life)
+        } else {
+            null
+        }
+    } else {
+        null
+    }
+
+    val parsedDate = if (isMfgMode) {
+        computedMfgExpiry
+    } else if (expiryInputMode == ExpiryInputMode.KEYBOARD) {
         ExpiryCalculator.parseMMYY(state.mmYyText)
     } else {
         state.pickerYear to state.pickerMonth
@@ -313,16 +340,17 @@ fun EntrySheet(
                     }
                 }
 
-                // Dual-Mode Expiry Date Input + Camera OCR Button
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Dual-Mode Expiry Date Input (+ MFG + Shelf Life calculator) & Optional Camera OCR Button
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "EXPIRY DATE",
+                            text = if (isMfgMode) "MFG + SHELF LIFE" else "EXPIRY DATE",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.5.sp,
@@ -333,6 +361,41 @@ fun EntrySheet(
                             fontSize = 12.sp,
                             color = palette.textTertiary
                         )
+                    }
+
+                    // Compact iOS segmented switcher: Expiry Date vs MFG + Best Before
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(palette.pill)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        listOf(
+                            DateEntryKind.EXPIRY to "Expiry Date",
+                            DateEntryKind.MFG_PLUS_LIFE to "MFG + Shelf Life"
+                        ).forEach { (kind, label) ->
+                            val active = state.dateEntryKind == kind
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) palette.card else Color.Transparent)
+                                    .iosPressable { onDateEntryKindChange(kind) }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    color = if (active) palette.textPrimary else palette.textSecondary
+                                )
+                            }
+                        }
                     }
 
                     Column(
@@ -349,13 +412,13 @@ fun EntrySheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val tfv = TextFieldValue(
-                                    text = state.mmYyText,
-                                    selection = TextRange(state.mmYyText.length)
+                                    text = activeMmYyText,
+                                    selection = TextRange(activeMmYyText.length)
                                 )
                                 Box(modifier = Modifier.weight(1f)) {
-                                    if (state.mmYyText.isEmpty()) {
+                                    if (activeMmYyText.isEmpty()) {
                                         Text(
-                                            text = "MM/YY (e.g. 0227)",
+                                            text = if (isMfgMode) "MFG MM/YY (e.g. 0127)" else "MM/YY (e.g. 0227)",
                                             fontSize = 16.sp,
                                             color = palette.textTertiary
                                         )
@@ -377,6 +440,7 @@ fun EntrySheet(
                                 }
                                 DateInlineActions(
                                     isKeyboardMode = true,
+                                    showScanner = cameraScannerEnabled,
                                     onScan = onOpenScanner,
                                     onToggleMode = onToggleExpiryMode
                                 )
@@ -390,10 +454,8 @@ fun EntrySheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = ExpiryCalculator.formatFullMonthShortYear(
-                                        state.pickerYear,
-                                        state.pickerMonth
-                                    ),
+                                    text = (if (isMfgMode) "MFG: " else "") +
+                                        ExpiryCalculator.formatFullMonthShortYear(activePickerYear, activePickerMonth),
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.blue,
@@ -401,17 +463,124 @@ fun EntrySheet(
                                 )
                                 DateInlineActions(
                                     isKeyboardMode = false,
+                                    showScanner = cameraScannerEnabled,
                                     onScan = onOpenScanner,
                                     onToggleMode = onToggleExpiryMode
                                 )
                             }
                             CupertinoMonthYearPicker(
-                                selectedMonth = state.pickerMonth,
-                                selectedYear = state.pickerYear,
+                                selectedMonth = activePickerMonth,
+                                selectedYear = activePickerYear,
                                 years = years,
                                 onSelectionChanged = onPickerChange,
                                 modifier = Modifier.padding(bottom = 8.dp)
                             )
+                        }
+
+                        if (isMfgMode) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = palette.divider,
+                                modifier = Modifier.padding(start = 16.dp)
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Best before (months)",
+                                        fontSize = 15.sp,
+                                        color = palette.textPrimary
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(74.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(palette.pill)
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (state.shelfLifeMonthsText.isEmpty()) {
+                                            Text("36", fontSize = 15.sp, color = palette.textTertiary)
+                                        }
+                                        BasicTextField(
+                                            value = state.shelfLifeMonthsText,
+                                            onValueChange = onShelfLifeChange,
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            textStyle = TextStyle(
+                                                color = palette.textPrimary,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                textAlign = TextAlign.Center,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            cursorBrush = SolidColor(palette.blue),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf("6", "12", "18", "24", "36", "60").forEach { preset ->
+                                        val selected = state.shelfLifeMonthsText == preset
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(CircleShape)
+                                                .background(if (selected) palette.blue else palette.pill)
+                                                .iosPressable { onShelfLifeChange(preset) }
+                                                .padding(vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "${preset}m",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                                color = if (selected) Color.White else palette.textSecondary
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (computedMfgExpiry != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(palette.blueBg)
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Calculated expiry",
+                                            fontSize = 13.sp,
+                                            color = palette.textSecondary
+                                        )
+                                        Text(
+                                            text = "${ExpiryCalculator.formatMMYY(computedMfgExpiry.first, computedMfgExpiry.second)} (${ExpiryCalculator.formatFullMonthShortYear(computedMfgExpiry.first, computedMfgExpiry.second)})",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = palette.blue,
+                                            style = TextStyle(fontFeatureSettings = "tnum")
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         if (state.mmYyError != null) {
@@ -630,25 +799,28 @@ fun EntrySheet(
 @Composable
 private fun DateInlineActions(
     isKeyboardMode: Boolean,
+    showScanner: Boolean,
     onScan: () -> Unit,
     onToggleMode: () -> Unit
 ) {
     val palette = EatSoonTheme.palette
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(palette.pill)
-                .iosPressable { onScan() },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.CenterFocusWeak,
-                contentDescription = "Scan expiry date",
-                tint = palette.blue,
-                modifier = Modifier.size(18.dp)
-            )
+        if (showScanner) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.pill)
+                    .iosPressable { onScan() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CenterFocusWeak,
+                    contentDescription = "Scan expiry date",
+                    tint = palette.blue,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
         Box(
             modifier = Modifier
