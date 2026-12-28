@@ -8,7 +8,7 @@ enum class ExpiryBucket(val label: String, val shortLabel: String) {
     EXPIRED("Expired", "Expired"),
     THIS_MONTH("This Month", "This Mo"),
     NEXT_MONTH("Next Month", "Next Mo"),
-    SAFE("Safe / Later", "Safe")
+    SAFE("Safe", "Safe")
 }
 
 object ExpiryCalculator {

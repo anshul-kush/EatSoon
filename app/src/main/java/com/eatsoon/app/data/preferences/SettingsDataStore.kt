@@ -34,6 +34,17 @@ enum class HeaderLayoutMode(val value: String) {
     }
 }
 
+enum class ThemeMode(val value: String, val label: String) {
+    SYSTEM("system", "System"),
+    LIGHT("light", "Light"),
+    DARK("dark", "Dark");
+
+    companion object {
+        fun from(value: String?): ThemeMode =
+            entries.firstOrNull { it.value == value } ?: SYSTEM
+    }
+}
+
 data class UserSettings(
     val expiryInputMode: ExpiryInputMode = ExpiryInputMode.KEYBOARD,
     val headerLayoutMode: HeaderLayoutMode = HeaderLayoutMode.GRID,
@@ -45,7 +56,8 @@ data class UserSettings(
     val sameMonthEscalationEnabled: Boolean = true,
     /** ISO day of week: default 3 = Wednesday */
     val escalationDay: Int = 3,
-    val cameraScannerEnabled: Boolean = true,
+    val cameraScannerEnabled: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val lastBackupAt: String? = null
 )
 
@@ -61,6 +73,7 @@ class SettingsDataStore(private val context: Context) {
         val SAME_MONTH_ESCALATION = booleanPreferencesKey("same_month_escalation_enabled")
         val ESCALATION_DAY = intPreferencesKey("escalation_day")
         val CAMERA_SCANNER_ENABLED = booleanPreferencesKey("camera_scanner_enabled")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
         val LAST_BACKUP_AT = stringPreferencesKey("last_backup_at")
     }
 
@@ -74,7 +87,8 @@ class SettingsDataStore(private val context: Context) {
             weeklyDigestMinute = prefs[Keys.WEEKLY_DIGEST_MINUTE] ?: 0,
             sameMonthEscalationEnabled = prefs[Keys.SAME_MONTH_ESCALATION] ?: true,
             escalationDay = prefs[Keys.ESCALATION_DAY] ?: 3,
-            cameraScannerEnabled = prefs[Keys.CAMERA_SCANNER_ENABLED] ?: true,
+            cameraScannerEnabled = prefs[Keys.CAMERA_SCANNER_ENABLED] ?: false,
+            themeMode = ThemeMode.from(prefs[Keys.THEME_MODE]),
             lastBackupAt = prefs[Keys.LAST_BACKUP_AT]
         )
     }
@@ -113,6 +127,10 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.CAMERA_SCANNER_ENABLED] = enabled }
     }
 
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.value }
+    }
+
     suspend fun setLastBackupAt(isoTimestamp: String) {
         context.dataStore.edit { it[Keys.LAST_BACKUP_AT] = isoTimestamp }
     }
@@ -126,7 +144,8 @@ class SettingsDataStore(private val context: Context) {
         weeklyDigestMinute: Int,
         sameMonthEscalationEnabled: Boolean,
         escalationDay: Int,
-        cameraScannerEnabled: Boolean
+        cameraScannerEnabled: Boolean,
+        themeMode: String
     ) {
         context.dataStore.edit {
             it[Keys.EXPIRY_INPUT_MODE] = ExpiryInputMode.from(expiryInputMode).value
@@ -138,6 +157,7 @@ class SettingsDataStore(private val context: Context) {
             it[Keys.SAME_MONTH_ESCALATION] = sameMonthEscalationEnabled
             it[Keys.ESCALATION_DAY] = escalationDay.coerceIn(1, 7)
             it[Keys.CAMERA_SCANNER_ENABLED] = cameraScannerEnabled
+            it[Keys.THEME_MODE] = ThemeMode.from(themeMode).value
         }
     }
 }

@@ -5,11 +5,13 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -59,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eatsoon.app.data.backup.ImportMode
+import com.eatsoon.app.data.preferences.ThemeMode
 import com.eatsoon.app.notifications.NotificationHelper
 import com.eatsoon.app.ui.MainNavDestination
 import com.eatsoon.app.ui.MainViewModel
@@ -84,7 +87,22 @@ class MainActivity : ComponentActivity() {
         handleNotificationIntent(intent)
 
         setContent {
-            EatSoonTheme {
+            val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val systemDark = isSystemInDarkTheme()
+            val useDark = when (settings.themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            LaunchedEffect(useDark) {
+                val barStyle = if (useDark) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+            EatSoonTheme(darkTheme = useDark) {
                 EatSoonRoot(viewModel = viewModel)
             }
         }
@@ -215,6 +233,7 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
                     onUpdateEscalationDay = viewModel::updateEscalationDay,
                     onSetExpiryInputMode = viewModel::setPreferredExpiryInputMode,
                     onSetHeaderLayoutMode = viewModel::setHeaderLayoutMode,
+                    onSetThemeMode = viewModel::setThemeMode,
                     onToggleCameraScanner = viewModel::setCameraScannerEnabled,
                     onExportBackup = {
                         exportLauncher.launch("eatsoon_backup_${LocalDate.now()}.json")

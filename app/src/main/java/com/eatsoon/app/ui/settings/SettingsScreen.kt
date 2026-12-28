@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,6 +45,7 @@ import com.eatsoon.app.BuildConfig
 import com.eatsoon.app.data.local.ProductEntity
 import com.eatsoon.app.data.preferences.ExpiryInputMode
 import com.eatsoon.app.data.preferences.HeaderLayoutMode
+import com.eatsoon.app.data.preferences.ThemeMode
 import com.eatsoon.app.data.preferences.UserSettings
 import com.eatsoon.app.data.updater.UpdateInfo
 import com.eatsoon.app.ui.UpdateDialogState
@@ -83,6 +85,7 @@ fun SettingsScreen(
     onUpdateEscalationDay: (Int) -> Unit,
     onSetExpiryInputMode: (ExpiryInputMode) -> Unit,
     onSetHeaderLayoutMode: (HeaderLayoutMode) -> Unit,
+    onSetThemeMode: (ThemeMode) -> Unit,
     onToggleCameraScanner: (Boolean) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -203,6 +206,45 @@ fun SettingsScreen(
         item {
             SectionHeader("DISPLAY & INPUT")
             GroupedCard {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Appearance", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.pill)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            val selected = settings.themeMode == mode
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (selected) palette.segActive else Color.Transparent)
+                                    .iosPressable { onSetThemeMode(mode) }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    color = if (selected) palette.textPrimary else palette.textSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+                InsetDivider()
                 SettingsRow(
                     title = "Dashboard Header",
                     trailingValue = if (settings.headerLayoutMode == HeaderLayoutMode.GRID) "2×2 Grid" else "Segmented",

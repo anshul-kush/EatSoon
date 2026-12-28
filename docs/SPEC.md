@@ -30,10 +30,10 @@ Active (non-archived) items are automatically grouped into four tabs using month
 | **Expired** | Red | `delta < 0` | Alert triangle + badge count | Immediate attention: discard or inspect |
 | **This Month** | Orange | `delta == 0` | Flame / clock + badge count | Escalated priority; cook soon |
 | **Next Month** | Yellow | `delta == 1` | Calendar + badge count | Matches the weekly reminder digest |
-| **Safe / Later** | Green | `delta >= 2` | Check shield + badge count | Good for now; sorted soonest-first |
+| **Safe** | Green | `delta >= 2` | Check shield + badge count | Good for now; sorted soonest-first |
 
 **Additional Dashboard Rules:**
-- **Default Landing Tab:** Open to **This Month** when it has items (with a subtle alert pill at the top if **Expired** items exist), otherwise **Next Month**, then **Safe / Later**.
+- **Default Landing Tab:** Open to **This Month** when it has items (with a subtle alert pill at the top if **Expired** items exist), otherwise **Next Month**, then **Safe**.
 - **Pinned Escalation:** When a month begins (e.g., Jan 2027 → Feb 2027), `02/27` items automatically move into **This Month** and appear right at the top of the app summary strip / default view until marked consumed.
 - **Sorting inside each tab:** Soonest expiry first (`expiry_year ASC, expiry_month ASC`), then item name (`A–Z`).
 - **Storage Filter Chips (Compact):** Optional horizontal filter row (`All`, `Fridge`, `Pantry`, `Freezer`) above the list to quickly scan a single location without clutter.
@@ -157,12 +157,12 @@ delta = month_index(item.expiry_year, item.expiry_month) - month_index(today.yea
 | `< 0` | Expired (Red) | Optional summary line if unarchived expired items exist |
 | `0` | Expiring This Month (Orange) | **Same-Month Escalation** (up to 2x/week until consumed) |
 | `1` | Expiring Next Month (Yellow) | **Weekly Digest** (1x/week during preceding month) |
-| `>= 2` | Safe / Later (Green) | Silent |
+| `>= 2` | Safe (Green) | Silent |
 
 **Rollover Verification:**
 - Today = `Dec 2026` (`24323`):
   - Item `01/27` (`24324`) → `delta = 1` → **Next Month** (automatically handles Dec → Jan rollover!).
-  - Item `02/27` (`24325`) → `delta = 2` → **Safe / Later**.
+  - Item `02/27` (`24325`) → `delta = 2` → **Safe**.
 - Today = `Jan 2027` (`24324`):
   - Item `02/27` (`24325`) → `delta = 1` → **Next Month** → triggers on all 4 weekly Sunday check-ins in Jan 2027.
 - Today = `Feb 2027` (`24325`):
@@ -267,7 +267,7 @@ The app runs exclusively on Android, but the UI is crafted to feel unmistakably 
 | **Expired (Red)** | `#FF3B30` | `#FF453A` | Expired tab, badge, warning pill |
 | **This Month (Orange)** | `#FF9500` | `#FF9F0A` | This Month tab, escalation indicator |
 | **Next Month (Yellow)** | `#FFCC00` *(text `#8A6800`)* | `#FFD60A` | Next Month tab, soft tinted pill |
-| **Safe / Later (Green)** | `#34C759` | `#30D158` | Safe tab, completed circle, switches |
+| **Safe (Green)** | `#34C759` | `#30D158` | Safe tab, completed circle, switches |
 
 - Status badges use **soft tinted capsules** (~12–15% alpha background with full-saturation icon/label; darkened `#8A6800` text for Yellow in light mode to maintain WCAG readability).
 
@@ -392,7 +392,7 @@ flowchart TD
     D -->|"< 0"| E[Expired Tab - Red]
     D -->|"== 0"| F[This Month Tab - Orange]
     D -->|"== 1"| G[Next Month Tab - Yellow]
-    D -->|">= 2"| H[Safe / Later Tab - Green]
+    D -->|">= 2"| H[Safe Tab - Green]
     F --> I{"Same-Month Escalation ON?"}
     G --> J[Include in Weekly Digest]
     I -->|Yes| K[Include in Mid-Week & Sunday Digest]

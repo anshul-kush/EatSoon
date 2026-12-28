@@ -9,6 +9,7 @@ import com.eatsoon.app.data.local.InventoryItemWithProduct
 import com.eatsoon.app.data.local.ProductEntity
 import com.eatsoon.app.data.preferences.ExpiryInputMode
 import com.eatsoon.app.data.preferences.HeaderLayoutMode
+import com.eatsoon.app.data.preferences.ThemeMode
 import com.eatsoon.app.data.preferences.UserSettings
 import com.eatsoon.app.data.repository.UndoAction
 import com.eatsoon.app.data.updater.UpdateInfo
@@ -340,6 +341,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             settingsStore.setCameraScannerEnabled(enabled)
             if (!enabled) _isScannerOpen.value = false
         }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { settingsStore.setThemeMode(mode) }
     }
 
     fun updateEntryStorage(tag: String) {

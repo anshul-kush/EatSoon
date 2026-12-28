@@ -4,7 +4,7 @@ An offline-first, Apple/iPhone-styled kitchen inventory and expiry reminder app 
 
 ## Key Features
 
-- **Color-Coded Expiry Buckets:** Automatic month-level grouping (`Expired`, `This Month`, `Next Month`, `Safe / Later`) with an Apple Reminders–inspired design.
+- **Color-Coded Expiry Buckets:** Automatic month-level grouping (`Expired`, `This Month`, `Next Month`, `Safe`) with an Apple Reminders–inspired design.
 - **One-Tap Consumed & Swipe to Archive:** Decrements quantity by `1` on multi-packs (or `Consume All`), includes a 5-second Undo pill, and keeps a lightweight **History** list for quick re-adding.
 - **Quick Entry:** `Save & Add Another` flow with normalized local product autocomplete sorted by frequency, optional storage tags (`Fridge`, `Pantry`, `Freezer`), and a `- / +` quantity counter.
 - **Dual-Mode Expiry Date Input:** Switch inline between fast numeric `MM/YY` keyboard entry and a Cupertino-style `Month / Year` scroll wheel picker (last-used mode remembered).

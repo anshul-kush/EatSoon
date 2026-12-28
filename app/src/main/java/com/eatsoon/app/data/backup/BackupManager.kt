@@ -46,7 +46,9 @@ data class BackupSettings(
     @SerialName("escalation_day")
     val escalationDay: Int = 3,
     @SerialName("camera_scanner_enabled")
-    val cameraScannerEnabled: Boolean = true
+    val cameraScannerEnabled: Boolean = false,
+    @SerialName("theme_mode")
+    val themeMode: String = "system"
 )
 
 @Serializable
@@ -119,7 +121,8 @@ class BackupManager(
                 weeklyDigestMinute = settings.weeklyDigestMinute,
                 sameMonthEscalationEnabled = settings.sameMonthEscalationEnabled,
                 escalationDay = settings.escalationDay,
-                cameraScannerEnabled = settings.cameraScannerEnabled
+                cameraScannerEnabled = settings.cameraScannerEnabled,
+                themeMode = settings.themeMode.value
             ),
             products = products.map {
                 BackupProduct(
@@ -224,7 +227,8 @@ class BackupManager(
                     weeklyDigestMinute = s.weeklyDigestMinute,
                     sameMonthEscalationEnabled = s.sameMonthEscalationEnabled,
                     escalationDay = s.escalationDay,
-                    cameraScannerEnabled = s.cameraScannerEnabled
+                    cameraScannerEnabled = s.cameraScannerEnabled,
+                    themeMode = s.themeMode
                 )
                 ImportSummary(validProducts.size, validItems.size)
             } else {
