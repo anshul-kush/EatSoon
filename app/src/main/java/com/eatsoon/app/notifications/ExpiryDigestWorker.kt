@@ -20,16 +20,28 @@ class ExpiryDigestWorker(
         val kind = inputData.getString(ScheduleManager.KEY_KIND) ?: ScheduleManager.KIND_WEEKLY
 
         val activeItems = AppDatabase.getInstance(applicationContext).inventoryDao().getActiveWithProduct()
-        val now = YearMonth.now()
+        val today = java.time.LocalDate.now()
+        val now = YearMonth.from(today)
         val next = now.plusMonths(1)
 
         val thisMonthNames = activeItems
-            .filter { ExpiryCalculator.deltaMonths(it.expiryYear, it.expiryMonth, now) == 0 }
-            .map { it.displayName }
+            .filter { ExpiryCalculator.classify(it.expiryYear, it.expiryMonth, it.expiryDay, today) == ExpiryBucket.THIS_MONTH }
+            .sortedWith(
+                compareBy<com.eatsoon.app.data.local.InventoryItemWithProduct> {
+                    ExpiryCalculator.daysUntil(it.expiryYear, it.expiryMonth, it.expiryDay, today) ?: Long.MAX_VALUE
+                }.thenBy { it.displayName }
+            )
+            .map {
+                if (ExpiryCalculator.isUrgentThisWeek(it.expiryYear, it.expiryMonth, it.expiryDay, today)) {
+                    "${it.displayName} (${ExpiryCalculator.badgeLabel(it.expiryYear, it.expiryMonth, it.expiryDay, today)})"
+                } else {
+                    it.displayName
+                }
+            }
             .distinct()
 
         val nextMonthNames = activeItems
-            .filter { ExpiryCalculator.deltaMonths(it.expiryYear, it.expiryMonth, now) == 1 }
+            .filter { ExpiryCalculator.classify(it.expiryYear, it.expiryMonth, it.expiryDay, today) == ExpiryBucket.NEXT_MONTH }
             .map { it.displayName }
             .distinct()
 

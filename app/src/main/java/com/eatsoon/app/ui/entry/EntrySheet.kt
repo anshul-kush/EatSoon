@@ -54,9 +54,11 @@ import com.eatsoon.app.data.preferences.ExpiryInputMode
 import com.eatsoon.app.domain.expiry.ExpiryCalculator
 import com.eatsoon.app.ui.DateEntryKind
 import com.eatsoon.app.ui.EntrySheetState
+import com.eatsoon.app.ui.components.CupertinoDayMonthYearPicker
 import com.eatsoon.app.ui.components.CupertinoMonthYearPicker
 import com.eatsoon.app.ui.theme.EatSoonTheme
 import com.eatsoon.app.ui.theme.iosPressable
+import java.time.LocalDate
 import java.time.YearMonth
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,6 +74,9 @@ fun EntrySheet(
     onSelectSuggestion: (ProductEntity) -> Unit,
     onDateEntryKindChange: (DateEntryKind) -> Unit,
     onShelfLifeChange: (String) -> Unit,
+    onUseByTextChange: (String) -> Unit,
+    onUseByPickerChange: (year: Int, month: Int, day: Int) -> Unit,
+    onSetUseByOffsetDays: (Long) -> Unit,
     onMmYyChange: (String) -> Unit,
     onPickerChange: (year: Int, month: Int) -> Unit,
     onToggleExpiryMode: () -> Unit,
@@ -88,9 +93,18 @@ fun EntrySheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val currentYear = YearMonth.now().year
     val isMfgMode = state.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE
+    val isUseByMode = state.dateEntryKind == DateEntryKind.USE_BY
     val activeMmYyText = if (isMfgMode) state.mfgMmYyText else state.mmYyText
-    val activePickerYear = if (isMfgMode) state.mfgPickerYear else state.pickerYear
-    val activePickerMonth = if (isMfgMode) state.mfgPickerMonth else state.pickerMonth
+    val activePickerYear = when (state.dateEntryKind) {
+        DateEntryKind.MFG_PLUS_LIFE -> state.mfgPickerYear
+        DateEntryKind.USE_BY -> state.useByYear
+        DateEntryKind.MONTH -> state.pickerYear
+    }
+    val activePickerMonth = when (state.dateEntryKind) {
+        DateEntryKind.MFG_PLUS_LIFE -> state.mfgPickerMonth
+        DateEntryKind.USE_BY -> state.useByMonth
+        DateEntryKind.MONTH -> state.pickerMonth
+    }
     val years = remember(currentYear, activePickerYear) {
         val minY = minOf(currentYear - 2, activePickerYear)
         val maxY = maxOf(currentYear + 12, activePickerYear)
@@ -113,14 +127,29 @@ fun EntrySheet(
         null
     }
 
-    val parsedDate = if (isMfgMode) {
-        computedMfgExpiry
-    } else if (expiryInputMode == ExpiryInputMode.KEYBOARD) {
-        ExpiryCalculator.parseMMYY(state.mmYyText)
-    } else {
-        state.pickerYear to state.pickerMonth
+    val useByResolved: LocalDate? = if (isUseByMode) {
+        if (expiryInputMode == ExpiryInputMode.KEYBOARD) {
+            ExpiryCalculator.parseDDMMYY(state.useByText)
+        } else {
+            LocalDate.of(
+                state.useByYear,
+                state.useByMonth,
+                state.useByDay.coerceIn(1, ExpiryCalculator.daysInMonth(state.useByYear, state.useByMonth))
+            )
+        }
+    } else null
+
+    val parsedDate = when {
+        isMfgMode -> computedMfgExpiry
+        isUseByMode -> useByResolved?.let { it.year to it.monthValue }
+        expiryInputMode == ExpiryInputMode.KEYBOARD -> ExpiryCalculator.parseMMYY(state.mmYyText)
+        else -> state.pickerYear to state.pickerMonth
     }
-    val isPastDate = parsedDate != null && ExpiryCalculator.deltaMonths(parsedDate.first, parsedDate.second) < 0
+    val isPastDate = if (isUseByMode && useByResolved != null) {
+        useByResolved.isBefore(LocalDate.now())
+    } else {
+        parsedDate != null && ExpiryCalculator.deltaMonths(parsedDate.first, parsedDate.second) < 0
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -363,20 +392,28 @@ fun EntrySheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isMfgMode) "MFG + SHELF LIFE" else "EXPIRY DATE",
+                            text = when (state.dateEntryKind) {
+                                DateEntryKind.MONTH -> "DATE ON PACKET"
+                                DateEntryKind.USE_BY -> "USE BY DATE"
+                                DateEntryKind.MFG_PLUS_LIFE -> "MFG + SHELF LIFE"
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.5.sp,
                             color = palette.textSecondary
                         )
                         Text(
-                            text = "Stored as YYYY-MM",
+                            text = when (state.dateEntryKind) {
+                                DateEntryKind.MONTH -> "For pantry packs"
+                                DateEntryKind.USE_BY -> "For milk, bread, paneer"
+                                DateEntryKind.MFG_PLUS_LIFE -> "For razor, meds"
+                            },
                             fontSize = 12.sp,
                             color = palette.textTertiary
                         )
                     }
 
-                    // Compact iOS segmented switcher: Expiry Date vs MFG + Best Before
+                    // Compact 3-mode iOS segmented switcher: Month | Use By | MFG + Life
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -386,8 +423,9 @@ fun EntrySheet(
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         listOf(
-                            DateEntryKind.EXPIRY to "Expiry Date",
-                            DateEntryKind.MFG_PLUS_LIFE to "MFG + Shelf Life"
+                            DateEntryKind.MONTH to "Month",
+                            DateEntryKind.USE_BY to "Use By",
+                            DateEntryKind.MFG_PLUS_LIFE to "MFG + Life"
                         ).forEach { (kind, label) ->
                             val active = state.dateEntryKind == kind
                             Box(
@@ -417,7 +455,151 @@ fun EntrySheet(
                             .clip(RoundedCornerShape(16.dp))
                             .background(palette.card)
                     ) {
-                        if (expiryInputMode == ExpiryInputMode.KEYBOARD) {
+                        if (isUseByMode) {
+                            if (expiryInputMode == ExpiryInputMode.KEYBOARD) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val tfv = TextFieldValue(
+                                        text = state.useByText,
+                                        selection = TextRange(state.useByText.length)
+                                    )
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        if (state.useByText.isEmpty()) {
+                                            Text(
+                                                text = "DD/MM/YY (e.g. 301226)",
+                                                fontSize = 16.sp,
+                                                color = palette.textTertiary
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = tfv,
+                                            onValueChange = { onUseByTextChange(it.text) },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            textStyle = TextStyle(
+                                                color = palette.textPrimary,
+                                                fontSize = 17.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            cursorBrush = SolidColor(palette.blue),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    DateInlineActions(
+                                        isKeyboardMode = true,
+                                        showScanner = cameraScannerEnabled,
+                                        onScan = onOpenScanner,
+                                        onToggleMode = onToggleExpiryMode
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${ExpiryCalculator.formatDayMonthShort(state.useByYear, state.useByMonth, state.useByDay)} ${state.useByYear}",
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.blue,
+                                        style = TextStyle(fontFeatureSettings = "tnum")
+                                    )
+                                    DateInlineActions(
+                                        isKeyboardMode = false,
+                                        showScanner = cameraScannerEnabled,
+                                        onScan = onOpenScanner,
+                                        onToggleMode = onToggleExpiryMode
+                                    )
+                                }
+                                CupertinoDayMonthYearPicker(
+                                    selectedDay = state.useByDay,
+                                    selectedMonth = state.useByMonth,
+                                    selectedYear = state.useByYear,
+                                    years = years,
+                                    onSelectionChanged = onUseByPickerChange,
+                                    modifier = Modifier.padding(bottom = 8.dp)
+                                )
+                            }
+
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = palette.divider,
+                                modifier = Modifier.padding(start = 16.dp)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    0L to "Today",
+                                    1L to "Tomorrow",
+                                    3L to "+3 days",
+                                    7L to "+7 days"
+                                ).forEach { (offset, label) ->
+                                    val target = LocalDate.now().plusDays(offset)
+                                    val active = useByResolved == target
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (active) palette.orangeBg else palette.pill)
+                                            .iosPressable { onSetUseByOffsetDays(offset) }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            color = if (active) palette.orangeText else palette.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (useByResolved != null) {
+                                val badge = ExpiryCalculator.badgeLabel(useByResolved.year, useByResolved.monthValue, useByResolved.dayOfMonth)
+                                val bucket = ExpiryCalculator.classify(useByResolved.year, useByResolved.monthValue, useByResolved.dayOfMonth)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.badgeBgFor(bucket))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (ExpiryCalculator.isUrgentThisWeek(useByResolved.year, useByResolved.monthValue, useByResolved.dayOfMonth)) {
+                                            "This Month · This Week"
+                                        } else {
+                                            bucket.label
+                                        },
+                                        fontSize = 13.sp,
+                                        color = palette.textPrimary
+                                    )
+                                    Text(
+                                        text = "$badge · ${ExpiryCalculator.formatDayMonthShort(useByResolved.year, useByResolved.monthValue, useByResolved.dayOfMonth)}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.badgeTextFor(bucket),
+                                        style = TextStyle(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                            }
+                        } else if (expiryInputMode == ExpiryInputMode.KEYBOARD) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

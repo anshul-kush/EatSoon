@@ -7,6 +7,7 @@ import com.eatsoon.app.data.local.InventoryItemEntity
 import com.eatsoon.app.data.local.ProductEntity
 import com.eatsoon.app.data.preferences.SettingsDataStore
 import com.eatsoon.app.data.preferences.UserSettings
+import com.eatsoon.app.domain.expiry.ExpiryCalculator
 import com.eatsoon.app.domain.key.ItemKeyGenerator
 import com.eatsoon.app.domain.normalize.ProductNameNormalizer
 import kotlinx.serialization.SerialName
@@ -18,7 +19,7 @@ import java.time.Instant
 @Serializable
 data class BackupPayload(
     @SerialName("schema_version")
-    val schemaVersion: Int = 2,
+    val schemaVersion: Int = 3,
     @SerialName("exported_at")
     val exportedAt: String,
     @SerialName("app_version")
@@ -80,6 +81,8 @@ data class BackupItem(
     val expiryYear: Int,
     @SerialName("expiry_month")
     val expiryMonth: Int,
+    @SerialName("expiry_day")
+    val expiryDay: Int? = null,
     val quantity: Int = 1,
     @SerialName("storage_tag")
     val storageTag: String? = null,
@@ -112,7 +115,7 @@ class BackupManager(
         val nowIso = Instant.now().toString()
 
         val payload = BackupPayload(
-            schemaVersion = 2,
+            schemaVersion = 3,
             exportedAt = nowIso,
             appVersion = BuildConfig.VERSION_NAME,
             settings = BackupSettings(
@@ -145,6 +148,7 @@ class BackupManager(
                     productId = it.productId,
                     expiryYear = it.expiryYear,
                     expiryMonth = it.expiryMonth,
+                    expiryDay = it.expiryDay,
                     quantity = it.quantity,
                     storageTag = it.storageTag,
                     notes = it.notes,
@@ -161,10 +165,15 @@ class BackupManager(
 
     suspend fun importFromJson(rawJson: String, mode: ImportMode): ImportSummary {
         val payload = json.decodeFromString<BackupPayload>(rawJson)
-        require(payload.schemaVersion in 1..2) { "Unsupported backup schema version: ${payload.schemaVersion}" }
+        require(payload.schemaVersion in 1..3) { "Unsupported backup schema version: ${payload.schemaVersion}" }
         payload.items.forEach { item ->
             require(item.expiryYear in 2000..2100) { "Invalid expiry year ${item.expiryYear} in backup." }
             require(item.expiryMonth in 1..12) { "Invalid expiry month ${item.expiryMonth} in backup." }
+            if (item.expiryDay != null) {
+                require(item.expiryDay in 1..ExpiryCalculator.daysInMonth(item.expiryYear, item.expiryMonth)) {
+                    "Invalid expiry day ${item.expiryDay} for ${item.expiryYear}-${item.expiryMonth}."
+                }
+            }
             require(item.quantity >= 1) { "Invalid quantity ${item.quantity} in backup." }
         }
 
@@ -223,6 +232,7 @@ class BackupManager(
                             productId = mappedProductId,
                             expiryYear = item.expiryYear,
                             expiryMonth = item.expiryMonth,
+                            expiryDay = item.expiryDay,
                             quantity = item.quantity.coerceAtLeast(1),
                             storageTag = item.storageTag?.takeIf { s -> s.isNotBlank() },
                             notes = item.notes,
@@ -301,6 +311,7 @@ class BackupManager(
                             productId = mappedProductId,
                             expiryYear = incoming.expiryYear,
                             expiryMonth = incoming.expiryMonth,
+                            expiryDay = incoming.expiryDay,
                             quantity = incoming.quantity.coerceAtLeast(1),
                             storageTag = incoming.storageTag?.takeIf { s -> s.isNotBlank() },
                             notes = incoming.notes,

@@ -10,7 +10,7 @@ import com.eatsoon.app.domain.key.ItemKeyGenerator
 
 @Database(
     entities = [ProductEntity::class, InventoryItemEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -61,6 +61,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds optional exact expiry day (1..31) for perishable Use By items (milk, bread, paneer).
+         * All existing items retain NULL (month-only precision).
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE inventory_items ADD COLUMN expiry_day INTEGER DEFAULT NULL")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -68,7 +78,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "eatsoon.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

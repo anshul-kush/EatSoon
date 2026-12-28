@@ -64,6 +64,7 @@ import com.eatsoon.app.domain.expiry.ExpiryBucket
 import com.eatsoon.app.domain.expiry.ExpiryCalculator
 import com.eatsoon.app.ui.theme.EatSoonTheme
 import com.eatsoon.app.ui.theme.iosPressable
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
@@ -97,14 +98,15 @@ fun PantryScreen(
     contentPadding: PaddingValues
 ) {
     val palette = EatSoonTheme.palette
-    val now = YearMonth.now()
+    val today = LocalDate.now()
+    val now = YearMonth.from(today)
     val nowLabel = remember(now) {
         "${now.month.getDisplayName(JavaTextStyle.SHORT, Locale.ENGLISH)} ${now.year}"
     }
     var searchQuery by remember { mutableStateOf("") }
     var pendingSwipeConsume by remember { mutableStateOf<InventoryItemWithProduct?>(null) }
 
-    val counts = remember(items, now) {
+    val counts = remember(items, today) {
         val map = mutableMapOf(
             ExpiryBucket.EXPIRED to 0,
             ExpiryBucket.THIS_MONTH to 0,
@@ -112,19 +114,19 @@ fun PantryScreen(
             ExpiryBucket.SAFE to 0
         )
         items.forEach {
-            val b = ExpiryCalculator.classify(it.expiryYear, it.expiryMonth, now)
+            val b = ExpiryCalculator.classify(it.expiryYear, it.expiryMonth, it.expiryDay, today)
             map[b] = (map[b] ?: 0) + 1
         }
         map
     }
 
-    val filtered = remember(items, selectedBucket, storageFilter, searchQuery, now) {
+    val filtered = remember(items, selectedBucket, storageFilter, searchQuery, today) {
         val trimmed = searchQuery.trim().lowercase()
         items.filter { item ->
             val matchesBucket = if (trimmed.isNotEmpty()) {
                 true // Global search across all buckets when typing
             } else {
-                ExpiryCalculator.classify(item.expiryYear, item.expiryMonth, now) == selectedBucket
+                ExpiryCalculator.classify(item.expiryYear, item.expiryMonth, item.expiryDay, today) == selectedBucket
             }
             val matchesStorage = storageFilter == "All" ||
                 (item.storageTag?.equals(storageFilter, ignoreCase = true) == true)
@@ -410,7 +412,7 @@ fun PantryScreen(
                         .background(palette.card)
                 ) {
                     filtered.forEachIndexed { index, item ->
-                        val itemBucket = ExpiryCalculator.classify(item.expiryYear, item.expiryMonth, now)
+                        val itemBucket = ExpiryCalculator.classify(item.expiryYear, item.expiryMonth, item.expiryDay, today)
                         SwipeablePantryRow(
                             item = item,
                             bucket = itemBucket,
@@ -765,6 +767,10 @@ private fun SwipeablePantryRow(
                             append(item.itemKey)
                             append(" · ")
                             append(item.storageTag ?: "None")
+                            if (item.expiryDay != null) {
+                                append(" · Use by ")
+                                append(ExpiryCalculator.formatDayMonthShort(item.expiryYear, item.expiryMonth, item.expiryDay))
+                            }
                             if (item.notes.isNotBlank()) {
                                 append(" · ")
                                 append(item.notes)
@@ -783,15 +789,17 @@ private fun SwipeablePantryRow(
 
                     Spacer(modifier = Modifier.width(10.dp))
 
+                    val badgeText = ExpiryCalculator.badgeLabel(item.expiryYear, item.expiryMonth, item.expiryDay)
+                    val isDueToday = badgeText == "Today"
                     Text(
-                        text = ExpiryCalculator.formatMMYY(item.expiryYear, item.expiryMonth),
+                        text = badgeText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = palette.badgeTextFor(bucket),
+                        color = if (isDueToday) palette.red else palette.badgeTextFor(bucket),
                         style = TextStyle(fontFeatureSettings = "tnum"),
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(palette.badgeBgFor(bucket))
+                            .background(if (isDueToday) palette.redBg else palette.badgeBgFor(bucket))
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }

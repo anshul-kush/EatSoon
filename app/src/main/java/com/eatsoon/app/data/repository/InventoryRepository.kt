@@ -5,6 +5,7 @@ import com.eatsoon.app.data.local.AppDatabase
 import com.eatsoon.app.data.local.InventoryItemEntity
 import com.eatsoon.app.data.local.InventoryItemWithProduct
 import com.eatsoon.app.data.local.ProductEntity
+import com.eatsoon.app.domain.expiry.ExpiryCalculator
 import com.eatsoon.app.domain.key.ItemKeyGenerator
 import com.eatsoon.app.domain.normalize.ProductNameNormalizer
 import kotlinx.coroutines.flow.Flow
@@ -41,6 +42,7 @@ class InventoryRepository(private val database: AppDatabase) {
         rawName: String,
         expiryYear: Int,
         expiryMonth: Int,
+        expiryDay: Int? = null,
         quantity: Int,
         storageTag: String?,
         notes: String
@@ -49,6 +51,11 @@ class InventoryRepository(private val database: AppDatabase) {
         val normalized = ProductNameNormalizer.normalize(rawName)
         require(normalized.isNotEmpty()) { "Product name cannot be empty." }
         require(expiryMonth in 1..12) { "Expiry month must be between 01 and 12." }
+        if (expiryDay != null) {
+            require(expiryDay in 1..ExpiryCalculator.daysInMonth(expiryYear, expiryMonth)) {
+                "Invalid day for the selected month."
+            }
+        }
 
         val cleanStorage = storageTag?.takeIf { it.isNotBlank() && it != "None" }
         val nowIso = Instant.now().toString()
@@ -91,6 +98,7 @@ class InventoryRepository(private val database: AppDatabase) {
                         productId = product.id,
                         expiryYear = expiryYear,
                         expiryMonth = expiryMonth,
+                        expiryDay = expiryDay,
                         quantity = quantity.coerceAtLeast(1),
                         storageTag = cleanStorage,
                         notes = notes.trim()
@@ -104,6 +112,7 @@ class InventoryRepository(private val database: AppDatabase) {
                         productId = product.id,
                         expiryYear = expiryYear,
                         expiryMonth = expiryMonth,
+                        expiryDay = expiryDay,
                         quantity = quantity.coerceAtLeast(1),
                         storageTag = cleanStorage,
                         notes = notes.trim(),

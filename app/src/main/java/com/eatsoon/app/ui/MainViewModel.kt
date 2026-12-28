@@ -24,11 +24,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.YearMonth
 
 enum class MainNavDestination { PANTRY, HISTORY, SETTINGS }
 
-enum class DateEntryKind { EXPIRY, MFG_PLUS_LIFE }
+enum class DateEntryKind { MONTH, USE_BY, MFG_PLUS_LIFE }
 
 data class EntrySheetState(
     val isOpen: Boolean = false,
@@ -39,11 +40,15 @@ data class EntrySheetState(
     val name: String = "",
     val nameError: String? = null,
     val isSaving: Boolean = false,
-    val dateEntryKind: DateEntryKind = DateEntryKind.EXPIRY,
+    val dateEntryKind: DateEntryKind = DateEntryKind.MONTH,
     val mmYyText: String = "",
     val mmYyError: String? = null,
     val pickerYear: Int = YearMonth.now().year,
     val pickerMonth: Int = YearMonth.now().monthValue,
+    val useByText: String = "",
+    val useByYear: Int = LocalDate.now().year,
+    val useByMonth: Int = LocalDate.now().monthValue,
+    val useByDay: Int = LocalDate.now().dayOfMonth,
     val mfgMmYyText: String = "",
     val mfgPickerYear: Int = YearMonth.now().year,
     val mfgPickerMonth: Int = YearMonth.now().monthValue,
@@ -120,8 +125,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             activeItems.collect { items ->
                 if (!hasAutoSelectedInitialBucket && items.isNotEmpty()) {
                     hasAutoSelectedInitialBucket = true
-                    val now = YearMonth.now()
-                    val buckets = items.map { ExpiryCalculator.classify(it.expiryYear, it.expiryMonth, now) }.toSet()
+                    val today = LocalDate.now()
+                    val buckets = items.map {
+                        ExpiryCalculator.classify(it.expiryYear, it.expiryMonth, it.expiryDay, today)
+                    }.toSet()
                     _selectedBucket.value = when {
                         ExpiryBucket.THIS_MONTH in buckets -> ExpiryBucket.THIS_MONTH
                         ExpiryBucket.NEXT_MONTH in buckets -> ExpiryBucket.NEXT_MONTH
@@ -179,15 +186,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openEditSheet(item: InventoryItemWithProduct) {
+        val isUseBy = item.expiryDay != null
+        val safeDay = item.expiryDay ?: 1
         _entrySheet.value = EntrySheetState(
             isOpen = true,
             editId = item.id,
             itemKey = item.itemKey,
             suggestedKey = item.itemKey,
             name = item.displayName,
+            dateEntryKind = if (isUseBy) DateEntryKind.USE_BY else DateEntryKind.MONTH,
             pickerYear = item.expiryYear,
             pickerMonth = item.expiryMonth,
             mmYyText = ExpiryCalculator.formatMMYY(item.expiryYear, item.expiryMonth),
+            useByYear = item.expiryYear,
+            useByMonth = item.expiryMonth,
+            useByDay = safeDay,
+            useByText = if (isUseBy) ExpiryCalculator.formatDDMMYY(item.expiryYear, item.expiryMonth, safeDay) else "",
             storageTag = item.storageTag ?: "None",
             quantity = item.quantity,
             notes = item.notes
@@ -307,6 +321,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun updateUseByText(raw: String) {
+        val masked = ExpiryCalculator.formatDdMmYyInputMask(raw)
+        val parsed = if (masked.length == 8) ExpiryCalculator.parseDDMMYY(masked) else null
+        val error = if (masked.length == 8 && parsed == null) {
+            "Enter a valid date (DD/MM/YY)."
+        } else {
+            null
+        }
+        val sh = _entrySheet.value
+        _entrySheet.value = sh.copy(
+            useByText = masked,
+            mmYyError = error,
+            useByYear = parsed?.year ?: sh.useByYear,
+            useByMonth = parsed?.monthValue ?: sh.useByMonth,
+            useByDay = parsed?.dayOfMonth ?: sh.useByDay
+        )
+    }
+
+    fun updateUseByPicker(year: Int, month: Int, day: Int) {
+        val clamped = day.coerceIn(1, ExpiryCalculator.daysInMonth(year, month))
+        _entrySheet.value = _entrySheet.value.copy(
+            useByYear = year,
+            useByMonth = month,
+            useByDay = clamped,
+            useByText = ExpiryCalculator.formatDDMMYY(year, month, clamped),
+            mmYyError = null
+        )
+    }
+
+    fun setUseByOffsetDays(daysFromToday: Long) {
+        val target = LocalDate.now().plusDays(daysFromToday)
+        updateUseByPicker(target.year, target.monthValue, target.dayOfMonth)
+    }
+
     fun updateShelfLifeMonths(raw: String) {
         val digits = raw.filter { it.isDigit() }.take(3)
         _entrySheet.value = _entrySheet.value.copy(
@@ -319,29 +367,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val currentMode = settings.value.expiryInputMode
         val sh = _entrySheet.value
         val nextMode = if (currentMode == ExpiryInputMode.KEYBOARD) {
-            if (sh.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE) {
-                val parsed = ExpiryCalculator.parseMMYY(sh.mfgMmYyText)
-                if (parsed != null) {
-                    _entrySheet.value = sh.copy(mfgPickerYear = parsed.first, mfgPickerMonth = parsed.second, mmYyError = null)
+            when (sh.dateEntryKind) {
+                DateEntryKind.MFG_PLUS_LIFE -> {
+                    val parsed = ExpiryCalculator.parseMMYY(sh.mfgMmYyText)
+                    if (parsed != null) {
+                        _entrySheet.value = sh.copy(mfgPickerYear = parsed.first, mfgPickerMonth = parsed.second, mmYyError = null)
+                    }
                 }
-            } else {
-                val parsed = ExpiryCalculator.parseMMYY(sh.mmYyText)
-                if (parsed != null) {
-                    _entrySheet.value = sh.copy(pickerYear = parsed.first, pickerMonth = parsed.second, mmYyError = null)
+                DateEntryKind.USE_BY -> {
+                    val parsed = ExpiryCalculator.parseDDMMYY(sh.useByText)
+                    if (parsed != null) {
+                        _entrySheet.value = sh.copy(useByYear = parsed.year, useByMonth = parsed.monthValue, useByDay = parsed.dayOfMonth, mmYyError = null)
+                    }
+                }
+                DateEntryKind.MONTH -> {
+                    val parsed = ExpiryCalculator.parseMMYY(sh.mmYyText)
+                    if (parsed != null) {
+                        _entrySheet.value = sh.copy(pickerYear = parsed.first, pickerMonth = parsed.second, mmYyError = null)
+                    }
                 }
             }
             ExpiryInputMode.PICKER
         } else {
-            if (sh.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE) {
-                _entrySheet.value = sh.copy(
-                    mfgMmYyText = ExpiryCalculator.formatMMYY(sh.mfgPickerYear, sh.mfgPickerMonth),
-                    mmYyError = null
-                )
-            } else {
-                _entrySheet.value = sh.copy(
-                    mmYyText = ExpiryCalculator.formatMMYY(sh.pickerYear, sh.pickerMonth),
-                    mmYyError = null
-                )
+            when (sh.dateEntryKind) {
+                DateEntryKind.MFG_PLUS_LIFE -> {
+                    _entrySheet.value = sh.copy(
+                        mfgMmYyText = ExpiryCalculator.formatMMYY(sh.mfgPickerYear, sh.mfgPickerMonth),
+                        mmYyError = null
+                    )
+                }
+                DateEntryKind.USE_BY -> {
+                    _entrySheet.value = sh.copy(
+                        useByText = ExpiryCalculator.formatDDMMYY(sh.useByYear, sh.useByMonth, sh.useByDay),
+                        mmYyError = null
+                    )
+                }
+                DateEntryKind.MONTH -> {
+                    _entrySheet.value = sh.copy(
+                        mmYyText = ExpiryCalculator.formatMMYY(sh.pickerYear, sh.pickerMonth),
+                        mmYyError = null
+                    )
+                }
             }
             ExpiryInputMode.KEYBOARD
         }
@@ -466,28 +532,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val mode = settings.value.expiryInputMode
-        val (year, month) = if (sh.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE) {
-            val mfg = if (mode == ExpiryInputMode.KEYBOARD) {
-                ExpiryCalculator.parseMMYY(sh.mfgMmYyText) ?: run {
-                    _entrySheet.value = sh.copy(mmYyError = "Enter MFG date as MM/YY (month 01–12).")
+        val year: Int
+        val month: Int
+        val day: Int?
+        when (sh.dateEntryKind) {
+            DateEntryKind.MFG_PLUS_LIFE -> {
+                val mfg = if (mode == ExpiryInputMode.KEYBOARD) {
+                    ExpiryCalculator.parseMMYY(sh.mfgMmYyText) ?: run {
+                        _entrySheet.value = sh.copy(mmYyError = "Enter MFG date as MM/YY (month 01–12).")
+                        return
+                    }
+                } else {
+                    sh.mfgPickerYear to sh.mfgPickerMonth
+                }
+                val months = sh.shelfLifeMonthsText.toIntOrNull()?.takeIf { it > 0 } ?: run {
+                    _entrySheet.value = sh.copy(mmYyError = "Enter shelf life in months (e.g. 36).")
                     return
                 }
-            } else {
-                sh.mfgPickerYear to sh.mfgPickerMonth
+                val calculated = ExpiryCalculator.addMonths(mfg.first, mfg.second, months)
+                year = calculated.first
+                month = calculated.second
+                day = null
             }
-            val months = sh.shelfLifeMonthsText.toIntOrNull()?.takeIf { it > 0 } ?: run {
-                _entrySheet.value = sh.copy(mmYyError = "Enter shelf life in months (e.g. 36).")
-                return
-            }
-            ExpiryCalculator.addMonths(mfg.first, mfg.second, months)
-        } else {
-            if (mode == ExpiryInputMode.KEYBOARD) {
-                ExpiryCalculator.parseMMYY(sh.mmYyText) ?: run {
-                    _entrySheet.value = sh.copy(mmYyError = "Enter expiry as MM/YY (month 01–12).")
-                    return
+            DateEntryKind.USE_BY -> {
+                if (mode == ExpiryInputMode.KEYBOARD) {
+                    val parsed = ExpiryCalculator.parseDDMMYY(sh.useByText) ?: run {
+                        _entrySheet.value = sh.copy(mmYyError = "Enter Use By date as DD/MM/YY.")
+                        return
+                    }
+                    year = parsed.year
+                    month = parsed.monthValue
+                    day = parsed.dayOfMonth
+                } else {
+                    year = sh.useByYear
+                    month = sh.useByMonth
+                    day = sh.useByDay.coerceIn(1, ExpiryCalculator.daysInMonth(sh.useByYear, sh.useByMonth))
                 }
-            } else {
-                sh.pickerYear to sh.pickerMonth
+            }
+            DateEntryKind.MONTH -> {
+                val parsed = if (mode == ExpiryInputMode.KEYBOARD) {
+                    ExpiryCalculator.parseMMYY(sh.mmYyText) ?: run {
+                        _entrySheet.value = sh.copy(mmYyError = "Enter expiry as MM/YY (month 01–12).")
+                        return
+                    }
+                } else {
+                    sh.pickerYear to sh.pickerMonth
+                }
+                year = parsed.first
+                month = parsed.second
+                day = null
             }
         }
 
@@ -499,17 +592,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 rawName = name,
                 expiryYear = year,
                 expiryMonth = month,
+                expiryDay = day,
                 quantity = sh.quantity,
                 storageTag = sh.storageTag,
                 notes = sh.notes
             )
             result.onSuccess { assignedKey ->
-                val targetBucket = ExpiryCalculator.classify(year, month)
+                val targetBucket = ExpiryCalculator.classify(year, month, day)
                 _selectedBucket.value = targetBucket
                 _currentNav.value = MainNavDestination.PANTRY
 
                 if (addAnother) {
-                    val formatted = ExpiryCalculator.formatMMYY(year, month)
+                    val formatted = if (day != null) {
+                        ExpiryCalculator.formatDDMMYY(year, month, day)
+                    } else {
+                        ExpiryCalculator.formatMMYY(year, month)
+                    }
                     _entrySheet.value = sh.copy(
                         editId = null,
                         itemKey = "",
@@ -519,6 +617,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         nameError = null,
                         isSaving = false,
                         mmYyText = "",
+                        useByText = "",
                         mfgMmYyText = "",
                         mmYyError = null,
                         quantity = 1,
