@@ -22,6 +22,8 @@ class SystemEventReceiver : BroadcastReceiver() {
                 try {
                     val settings = SettingsDataStore(context.applicationContext).getCurrent()
                     ScheduleManager.rescheduleAll(context.applicationContext, settings)
+                } catch (_: Throwable) {
+                    // Ignore transient WorkManager init errors during early boot
                 } finally {
                     pendingResult.finish()
                 }

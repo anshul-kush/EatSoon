@@ -47,6 +47,9 @@ interface ProductDao {
     @Query("DELETE FROM products WHERE id = :id")
     suspend fun deleteById(id: String)
 
+    @Query("UPDATE products SET default_storage = NULL WHERE LOWER(default_storage) = LOWER(:section)")
+    suspend fun clearDefaultStorage(section: String)
+
     @Query("DELETE FROM products")
     suspend fun clearAll()
 }
@@ -118,6 +121,9 @@ interface InventoryDao {
 
     @Query("DELETE FROM inventory_items WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("UPDATE inventory_items SET storage_tag = NULL WHERE LOWER(storage_tag) = LOWER(:section)")
+    suspend fun clearStorageTag(section: String)
 
     @Query("DELETE FROM inventory_items")
     suspend fun clearAll()

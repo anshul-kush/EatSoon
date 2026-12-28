@@ -29,12 +29,14 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -100,6 +102,7 @@ fun PantryScreen(
         "${now.month.getDisplayName(JavaTextStyle.SHORT, Locale.ENGLISH)} ${now.year}"
     }
     var searchQuery by remember { mutableStateOf("") }
+    var pendingSwipeConsume by remember { mutableStateOf<InventoryItemWithProduct?>(null) }
 
     val counts = remember(items, now) {
         val map = mutableMapOf(
@@ -413,12 +416,51 @@ fun PantryScreen(
                             bucket = itemBucket,
                             showDivider = index < filtered.lastIndex,
                             onConsumeOne = { onConsumeOne(item) },
+                            onSwipeConsumeRequest = { pendingSwipeConsume = item },
                             onEdit = { onEditItem(item) }
                         )
                     }
                 }
             }
         }
+    }
+
+    pendingSwipeConsume?.let { item ->
+        AlertDialog(
+            onDismissRequest = { pendingSwipeConsume = null },
+            containerColor = palette.card,
+            title = {
+                Text(
+                    text = "Mark as Consumed?",
+                    color = palette.textPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = if (item.quantity > 1) {
+                        "Mark 1 ${item.displayName} (#${item.itemKey}) as consumed? (${item.quantity - 1} will remain.)"
+                    } else {
+                        "Mark ${item.displayName} (#${item.itemKey}) as consumed and move it to History?"
+                    },
+                    color = palette.textSecondary,
+                    fontSize = 14.sp
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSwipeConsume = null }) {
+                    Text("No", color = palette.textSecondary)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val confirmed = item
+                    pendingSwipeConsume = null
+                    onConsumeOne(confirmed)
+                }) {
+                    Text("Yes", color = palette.greenText, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
     }
 }
 
@@ -590,6 +632,7 @@ private fun SwipeablePantryRow(
     bucket: ExpiryBucket,
     showDivider: Boolean,
     onConsumeOne: () -> Unit,
+    onSwipeConsumeRequest: () -> Unit,
     onEdit: () -> Unit
 ) {
     val palette = EatSoonTheme.palette
@@ -598,8 +641,8 @@ private fun SwipeablePantryRow(
         confirmValueChange = { value ->
             if (value == SwipeToDismissBoxValue.StartToEnd || value == SwipeToDismissBoxValue.EndToStart) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onConsumeOne()
-                false // Reset cleanly; Room flow updates list or decrements quantity
+                onSwipeConsumeRequest()
+                false // Reset row visually while confirmation dialog is shown
             } else {
                 false
             }
@@ -721,7 +764,7 @@ private fun SwipeablePantryRow(
                             append("#")
                             append(item.itemKey)
                             append(" · ")
-                            append(item.storageTag ?: "Unassigned")
+                            append(item.storageTag ?: "None")
                             if (item.notes.isNotBlank()) {
                                 append(" · ")
                                 append(item.notes)

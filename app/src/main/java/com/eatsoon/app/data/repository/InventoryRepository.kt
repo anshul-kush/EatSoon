@@ -153,8 +153,14 @@ class InventoryRepository(private val database: AppDatabase) {
         )
     }
 
-    suspend fun restore(previousState: InventoryItemEntity) {
-        inventoryDao.upsert(previousState)
+    suspend fun restore(previousState: InventoryItemEntity, allowedStorageSections: List<String>): Result<Unit> = runCatching {
+        if (productDao.findById(previousState.productId) == null) {
+            error("Product was deleted from catalog.")
+        }
+        val safeStorage = previousState.storageTag?.takeIf { tag ->
+            allowedStorageSections.any { it.equals(tag, ignoreCase = true) }
+        }
+        inventoryDao.upsert(previousState.copy(storageTag = safeStorage))
     }
 
     suspend fun deleteItem(itemId: String) {
@@ -173,5 +179,12 @@ class InventoryRepository(private val database: AppDatabase) {
 
     suspend fun deleteProduct(productId: String) {
         productDao.deleteById(productId)
+    }
+
+    suspend fun clearStorageSection(section: String) {
+        database.withTransaction {
+            inventoryDao.clearStorageTag(section)
+            productDao.clearDefaultStorage(section)
+        }
     }
 }

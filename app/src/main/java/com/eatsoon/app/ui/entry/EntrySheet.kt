@@ -87,12 +87,15 @@ fun EntrySheet(
     val palette = EatSoonTheme.palette
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val currentYear = YearMonth.now().year
-    val years = remember(currentYear) { ((currentYear - 2)..(currentYear + 12)).toList() }
-
     val isMfgMode = state.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE
     val activeMmYyText = if (isMfgMode) state.mfgMmYyText else state.mmYyText
     val activePickerYear = if (isMfgMode) state.mfgPickerYear else state.pickerYear
     val activePickerMonth = if (isMfgMode) state.mfgPickerMonth else state.pickerMonth
+    val years = remember(currentYear, activePickerYear) {
+        val minY = minOf(currentYear - 2, activePickerYear)
+        val maxY = maxOf(currentYear + 12, activePickerYear)
+        (minY..maxY).toList()
+    }
 
     val computedMfgExpiry: Pair<Int, Int>? = if (isMfgMode) {
         val mfg = if (expiryInputMode == ExpiryInputMode.KEYBOARD) {
@@ -164,8 +167,8 @@ fun EntrySheet(
                     text = "Save",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = palette.blue,
-                    modifier = Modifier.iosPressable { onSave(false) }
+                    color = if (state.isSaving) palette.textTertiary else palette.blue,
+                    modifier = Modifier.iosPressable(enabled = !state.isSaving) { onSave(false) }
                 )
             }
             HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
@@ -233,6 +236,14 @@ fun EntrySheet(
                                 textStyle = TextStyle(color = palette.textPrimary, fontSize = 16.sp),
                                 cursorBrush = SolidColor(palette.blue),
                                 modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (state.nameError != null) {
+                            Text(
+                                text = state.nameError,
+                                fontSize = 12.sp,
+                                color = palette.red,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
                             )
                         }
                         if (state.suggestions.isNotEmpty()) {
@@ -785,7 +796,7 @@ fun EntrySheet(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .background(palette.blueBg)
-                            .iosPressable { onSave(true) }
+                            .iosPressable(enabled = !state.isSaving) { onSave(true) }
                             .padding(vertical = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {

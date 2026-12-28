@@ -103,19 +103,24 @@ class AppUpdater(private val context: Context) {
                 val totalBytes = if (conn.contentLengthLong > 0) conn.contentLengthLong else info.apkSizeBytes
                 var downloaded = 0L
 
-                conn.inputStream.use { input ->
-                    target.outputStream().use { output ->
-                        val buffer = ByteArray(16 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            if (totalBytes > 0) {
-                                onProgress((downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
+                try {
+                    conn.inputStream.use { input ->
+                        target.outputStream().use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
+                                if (totalBytes > 0) {
+                                    onProgress((downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
+                                }
                             }
                         }
                     }
+                } catch (e: Throwable) {
+                    target.delete()
+                    throw e
                 }
                 onProgress(1f)
                 target

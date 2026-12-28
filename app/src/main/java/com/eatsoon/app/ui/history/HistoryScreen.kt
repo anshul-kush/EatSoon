@@ -125,7 +125,7 @@ fun HistoryScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "#${item.itemKey} · ${item.storageTag ?: "Pantry"} · Used $dateLabel",
+                                    text = "#${item.itemKey} · ${item.storageTag ?: "None"} · Used $dateLabel",
                                     fontSize = 12.sp,
                                     color = palette.textSecondary,
                                     modifier = Modifier.padding(top = 2.dp)

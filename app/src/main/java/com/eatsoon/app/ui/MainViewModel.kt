@@ -37,6 +37,8 @@ data class EntrySheetState(
     val suggestedKey: String = "",
     val itemKeyError: String? = null,
     val name: String = "",
+    val nameError: String? = null,
+    val isSaving: Boolean = false,
     val dateEntryKind: DateEntryKind = DateEntryKind.EXPIRY,
     val mmYyText: String = "",
     val mmYyError: String? = null,
@@ -109,6 +111,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingApkFile: java.io.File? = null
     private var undoTimerJob: Job? = null
     private var bannerTimerJob: Job? = null
+    private var searchJob: Job? = null
+    private var suggestKeyJob: Job? = null
     private var hasAutoSelectedInitialBucket = false
 
     init {
@@ -150,7 +154,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openAddSheet(prefillName: String = "", prefillStorage: String? = null) {
         val defaultMonth = YearMonth.now().plusMonths(1)
-        val keepStorage = prefillStorage ?: _entrySheet.value.storageTag.ifBlank { "Pantry" }
+        val available = settings.value.storageSections
+        val candidateStorage = prefillStorage ?: _entrySheet.value.storageTag
+        val keepStorage = if (available.any { it.equals(candidateStorage, ignoreCase = true) }) {
+            available.first { it.equals(candidateStorage, ignoreCase = true) }
+        } else {
+            "None"
+        }
         _entrySheet.value = EntrySheetState(
             isOpen = true,
             itemKey = "",
@@ -185,11 +195,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeEntrySheet() {
+        searchJob?.cancel()
+        suggestKeyJob?.cancel()
         _entrySheet.value = _entrySheet.value.copy(
             isOpen = false,
             savedFlash = null,
+            nameError = null,
             mmYyError = null,
-            itemKeyError = null
+            itemKeyError = null,
+            isSaving = false
         )
     }
 
@@ -199,22 +213,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun refreshSuggestedKey(name: String) {
         if (_entrySheet.value.editId != null) return
-        viewModelScope.launch {
+        suggestKeyJob?.cancel()
+        suggestKeyJob = viewModelScope.launch {
             val suggestion = if (name.trim().isNotEmpty()) {
                 repository.suggestUniqueKey(name)
             } else {
                 ""
             }
-            if (_entrySheet.value.editId == null) {
+            if (_entrySheet.value.editId == null && _entrySheet.value.name.trim() == name.trim()) {
                 _entrySheet.value = _entrySheet.value.copy(suggestedKey = suggestion)
             }
         }
     }
 
     fun updateEntryName(raw: String) {
-        _entrySheet.value = _entrySheet.value.copy(name = raw, savedFlash = null)
+        _entrySheet.value = _entrySheet.value.copy(name = raw, nameError = null, savedFlash = null)
         refreshSuggestedKey(raw)
-        viewModelScope.launch {
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
             val matches = if (raw.trim().length >= 1) {
                 repository.searchProductSuggestions(raw).filter {
                     !it.displayName.equals(raw.trim(), ignoreCase = true)
@@ -222,13 +238,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 emptyList()
             }
-            _entrySheet.value = _entrySheet.value.copy(suggestions = matches)
+            if (_entrySheet.value.name == raw) {
+                _entrySheet.value = _entrySheet.value.copy(suggestions = matches)
+            }
         }
     }
 
     fun applySuggestion(product: ProductEntity) {
+        searchJob?.cancel()
         _entrySheet.value = _entrySheet.value.copy(
             name = product.displayName,
+            nameError = null,
             storageTag = product.defaultStorage ?: _entrySheet.value.storageTag,
             suggestions = emptyList()
         )
@@ -353,25 +373,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (cleaned.equals("None", ignoreCase = true) || cleaned.equals("All", ignoreCase = true)) {
             return "\"$cleaned\" is reserved."
         }
-        val current = settings.value.storageSections
-        if (current.any { it.equals(cleaned, ignoreCase = true) }) {
+        val currentPreview = settings.value.storageSections
+        if (currentPreview.any { it.equals(cleaned, ignoreCase = true) }) {
             return "\"$cleaned\" already exists."
         }
         viewModelScope.launch {
-            settingsStore.setStorageSections(current + cleaned)
+            // Read freshest persisted list to avoid mutating stale default state.
+            val persisted = settingsStore.getCurrent().storageSections
+            if (persisted.none { it.equals(cleaned, ignoreCase = true) }) {
+                settingsStore.setStorageSections(persisted + cleaned)
+            }
         }
         return null
     }
 
     fun removeStorageSection(section: String) {
-        val current = settings.value.storageSections
-        if (current.size <= 1) return
-        val next = current.filterNot { it.equals(section, ignoreCase = true) }
         if (_storageFilter.value.equals(section, ignoreCase = true)) {
             _storageFilter.value = "All"
         }
+        if (_entrySheet.value.storageTag.equals(section, ignoreCase = true)) {
+            _entrySheet.value = _entrySheet.value.copy(storageTag = "None")
+        }
         viewModelScope.launch {
+            val persisted = settingsStore.getCurrent().storageSections
+            if (persisted.size <= 1) return@launch
+            val next = persisted.filterNot { it.equals(section, ignoreCase = true) }
             settingsStore.setStorageSections(next)
+            repository.clearStorageSection(section)
         }
     }
 
@@ -430,9 +458,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveEntry(addAnother: Boolean) {
         val sh = _entrySheet.value
+        if (sh.isSaving) return
         val name = sh.name.trim()
         if (name.isEmpty()) {
-            _entrySheet.value = sh.copy(mmYyError = "Enter a product name.")
+            _entrySheet.value = sh.copy(nameError = "Enter a product name.")
             return
         }
 
@@ -462,6 +491,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        _entrySheet.value = sh.copy(isSaving = true, nameError = null, mmYyError = null, itemKeyError = null)
         viewModelScope.launch {
             val result = repository.saveItem(
                 editId = sh.editId,
@@ -486,6 +516,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         suggestedKey = "",
                         itemKeyError = null,
                         name = "",
+                        nameError = null,
+                        isSaving = false,
                         mmYyText = "",
                         mfgMmYyText = "",
                         mmYyError = null,
@@ -499,6 +531,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }.onFailure { err ->
                 _entrySheet.value = _entrySheet.value.copy(
+                    isSaving = false,
                     itemKeyError = err.message ?: "Could not save item."
                 )
             }
@@ -533,7 +566,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _undoAction.value = null
         undoTimerJob?.cancel()
         viewModelScope.launch {
-            repository.restore(action.previousState)
+            val allowedSections = settingsStore.getCurrent().storageSections
+            repository.restore(action.previousState, allowedSections)
+                .onFailure { showBanner(it.message ?: "Could not undo action.") }
         }
     }
 
@@ -565,10 +600,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun renameProduct(productId: String, newName: String, onError: (String) -> Unit) {
+    fun renameProduct(productId: String, newName: String, onResult: (String?) -> Unit) {
         viewModelScope.launch {
             repository.renameProduct(productId, newName)
-                .onFailure { onError(it.message ?: "Could not rename product.") }
+                .onSuccess { onResult(null) }
+                .onFailure { onResult(it.message ?: "Could not rename product.") }
         }
     }
 
@@ -635,7 +671,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun installDownloadedUpdate() {
         val file = pendingApkFile ?: return
-        if (!appUpdater.canInstallPackages()) {
+        val needsPerm = !appUpdater.canInstallPackages()
+        val currentState = _updateState.value
+        if (currentState is UpdateDialogState.ReadyToInstall && currentState.needsPermission != needsPerm) {
+            _updateState.value = currentState.copy(needsPermission = needsPerm)
+        }
+        if (needsPerm) {
             app.startActivity(appUpdater.createInstallPermissionIntent())
             return
         }
@@ -643,6 +684,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .onFailure { e ->
                 _updateState.value = UpdateDialogState.Error("Installer failed: ${e.message}")
             }
+    }
+
+    fun refreshUpdatePermissionState() {
+        val currentState = _updateState.value
+        if (currentState is UpdateDialogState.ReadyToInstall) {
+            val needsPerm = !appUpdater.canInstallPackages()
+            if (currentState.needsPermission != needsPerm) {
+                _updateState.value = currentState.copy(needsPermission = needsPerm)
+            }
+        }
     }
 
     fun dismissUpdateDialog() {

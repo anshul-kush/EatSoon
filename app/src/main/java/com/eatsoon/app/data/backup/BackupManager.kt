@@ -163,6 +163,7 @@ class BackupManager(
         val payload = json.decodeFromString<BackupPayload>(rawJson)
         require(payload.schemaVersion in 1..2) { "Unsupported backup schema version: ${payload.schemaVersion}" }
         payload.items.forEach { item ->
+            require(item.expiryYear in 2000..2100) { "Invalid expiry year ${item.expiryYear} in backup." }
             require(item.expiryMonth in 1..12) { "Invalid expiry month ${item.expiryMonth} in backup." }
             require(item.quantity >= 1) { "Invalid quantity ${item.quantity} in backup." }
         }
@@ -174,49 +175,64 @@ class BackupManager(
             if (mode == ImportMode.REPLACE) {
                 inventoryDao.clearAll()
                 productDao.clearAll()
-                val validProducts = payload.products.map {
-                    ProductEntity(
-                        id = it.id,
-                        displayName = ProductNameNormalizer.cleanDisplay(it.displayName),
-                        normalizedName = ProductNameNormalizer.normalize(it.normalizedName.ifBlank { it.displayName }),
-                        usageCount = it.usageCount.coerceAtLeast(1),
-                        defaultStorage = it.defaultStorage?.takeIf { s -> s.isNotBlank() },
-                        lastUsedAt = it.lastUsedAt
-                    )
-                }.distinctBy { it.normalizedName }
-
-                val productIds = validProducts.map { it.id }.toSet()
+                val replaceIdRemap = mutableMapOf<String, String>()
+                val canonicalByNorm = mutableMapOf<String, ProductEntity>()
+                for (incoming in payload.products) {
+                    val norm = ProductNameNormalizer.normalize(incoming.normalizedName.ifBlank { incoming.displayName })
+                    if (norm.isEmpty()) continue
+                    val existingCanonical = canonicalByNorm[norm]
+                    if (existingCanonical != null) {
+                        replaceIdRemap[incoming.id] = existingCanonical.id
+                        if (incoming.usageCount > existingCanonical.usageCount) {
+                            canonicalByNorm[norm] = existingCanonical.copy(usageCount = incoming.usageCount)
+                        }
+                    } else {
+                        val entity = ProductEntity(
+                            id = incoming.id,
+                            displayName = ProductNameNormalizer.cleanDisplay(incoming.displayName),
+                            normalizedName = norm,
+                            usageCount = incoming.usageCount.coerceAtLeast(1),
+                            defaultStorage = incoming.defaultStorage?.takeIf { s -> s.isNotBlank() },
+                            lastUsedAt = incoming.lastUsedAt
+                        )
+                        canonicalByNorm[norm] = entity
+                        replaceIdRemap[incoming.id] = entity.id
+                    }
+                }
+                val validProducts = canonicalByNorm.values.toList()
                 val productNames = validProducts.associate { it.id to it.displayName }
                 productDao.upsertAll(validProducts)
 
                 val usedKeys = mutableSetOf<String>()
+                val seenIds = mutableSetOf<String>()
                 val validItems = payload.items
-                    .filter { it.productId in productIds }
-                    .map {
-                        val desiredKey = ItemKeyGenerator.cleanKey(it.itemKey)
+                    .mapNotNull { item ->
+                        val mappedProductId = replaceIdRemap[item.productId] ?: return@mapNotNull null
+                        if (!seenIds.add(item.id)) return@mapNotNull null
+                        val desiredKey = ItemKeyGenerator.cleanKey(item.itemKey)
                         val resolvedKey = if (desiredKey.isNotEmpty() && ItemKeyGenerator.normalizeKey(desiredKey) !in usedKeys) {
                             desiredKey
                         } else {
-                            ItemKeyGenerator.generateUnique(productNames[it.productId] ?: "Item", usedKeys)
+                            ItemKeyGenerator.generateUnique(productNames[mappedProductId] ?: "Item", usedKeys)
                         }
                         usedKeys.add(ItemKeyGenerator.normalizeKey(resolvedKey))
 
                         InventoryItemEntity(
-                            id = it.id,
+                            id = item.id,
                             itemKey = resolvedKey,
-                            productId = it.productId,
-                            expiryYear = it.expiryYear,
-                            expiryMonth = it.expiryMonth,
-                            quantity = it.quantity.coerceAtLeast(1),
-                            storageTag = it.storageTag?.takeIf { s -> s.isNotBlank() },
-                            notes = it.notes,
-                            status = if (it.status == InventoryItemEntity.STATUS_CONSUMED) {
+                            productId = mappedProductId,
+                            expiryYear = item.expiryYear,
+                            expiryMonth = item.expiryMonth,
+                            quantity = item.quantity.coerceAtLeast(1),
+                            storageTag = item.storageTag?.takeIf { s -> s.isNotBlank() },
+                            notes = item.notes,
+                            status = if (item.status == InventoryItemEntity.STATUS_CONSUMED) {
                                 InventoryItemEntity.STATUS_CONSUMED
                             } else {
                                 InventoryItemEntity.STATUS_ACTIVE
                             },
-                            createdAt = it.createdAt,
-                            archivedAt = it.archivedAt
+                            createdAt = item.createdAt,
+                            archivedAt = item.archivedAt
                         )
                     }
                 inventoryDao.upsertAll(validItems)

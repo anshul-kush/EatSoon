@@ -128,26 +128,36 @@ object ExpiryDateParser {
 
         for (line in lines) {
             val upper = line.uppercase()
+            val consumedRanges = mutableListOf<IntRange>()
+
+            fun overlapsConsumed(range: IntRange): Boolean =
+                consumedRanges.any { range.first <= it.last && range.last >= it.first }
 
             namedMonthPattern.findAll(upper).forEach { m ->
                 val month = monthNames[m.groupValues[1].uppercase()] ?: return@forEach
                 consider(m.groupValues[2], month, upper, m.range.first, m.value, 25)
+                consumedRanges.add(m.range)
             }
 
             ymdPattern.findAll(upper).forEach { m ->
+                if (overlapsConsumed(m.range)) return@forEach
                 val month = m.groupValues[2].toIntOrNull() ?: return@forEach
                 consider(m.groupValues[1], month, upper, m.range.first, m.value, 20)
+                consumedRanges.add(m.range)
             }
 
             dmyPattern.findAll(upper).forEach { m ->
+                if (overlapsConsumed(m.range)) return@forEach
                 val month = m.groupValues[2].toIntOrNull() ?: return@forEach
                 consider(m.groupValues[3], month, upper, m.range.first, m.value, 18)
+                consumedRanges.add(m.range)
             }
 
             myPattern.findAll(upper).forEach { m ->
+                // Prevent matching "02-28" inside "2027-02-28" or "02/27" inside a longer DD/MM/YYYY token.
+                if (overlapsConsumed(m.range)) return@forEach
                 val month = m.groupValues[1].toIntOrNull() ?: return@forEach
                 val yearStr = m.groupValues[2]
-                // Skip ambiguous tiny pairs like "12 10" separated only by space unless clearly a year
                 if (m.value.contains(' ') && yearStr.length == 2) {
                     val yNum = 2000 + (yearStr.toIntOrNull() ?: return@forEach)
                     if (yNum < referenceNow.year - 1 || yNum > referenceNow.year + 10) return@forEach

@@ -99,7 +99,7 @@ fun SettingsScreen(
     onStartUpdateDownload: (UpdateInfo) -> Unit,
     onInstallDownloadedUpdate: () -> Unit,
     onDismissUpdateDialog: () -> Unit,
-    onRenameProduct: (id: String, newName: String, onError: (String) -> Unit) -> Unit,
+    onRenameProduct: (id: String, newName: String, onResult: (String?) -> Unit) -> Unit,
     onDeleteProduct: (id: String) -> Unit,
     contentPadding: PaddingValues
 ) {
@@ -113,6 +113,7 @@ fun SettingsScreen(
     var sectionError by remember { mutableStateOf<String?>(null) }
     var showCatalogDialog by remember { mutableStateOf(false) }
     var renamingProduct by remember { mutableStateOf<ProductEntity?>(null) }
+    var deletingProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var renameText by remember { mutableStateOf("") }
     var renameError by remember { mutableStateOf<String?>(null) }
 
@@ -629,7 +630,7 @@ fun SettingsScreen(
                         }
                     }
                     Text(
-                        "Removing a section hides it from pickers; existing items keep their label.",
+                        "Removing a section hides its pill and updates existing items to None.",
                         fontSize = 11.sp,
                         color = palette.textTertiary
                     )
@@ -657,8 +658,14 @@ fun SettingsScreen(
                 if (products.isEmpty()) {
                     Text("No saved product names yet.", color = palette.textSecondary)
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        products.take(15).forEach { p ->
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        products.forEach { p ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -686,7 +693,7 @@ fun SettingsScreen(
                                         modifier = Modifier
                                             .size(34.dp)
                                             .clip(CircleShape)
-                                            .iosPressable { onDeleteProduct(p.id) },
+                                            .iosPressable { deletingProduct = p },
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = palette.red, modifier = Modifier.size(18.dp))
@@ -734,11 +741,42 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     onRenameProduct(product.id, renameText) { err ->
-                        renameError = err
+                        if (err != null) {
+                            renameError = err
+                        } else {
+                            renamingProduct = null
+                        }
                     }
-                    if (renameError == null) renamingProduct = null
                 }) {
                     Text("Save", color = palette.blue)
+                }
+            }
+        )
+    }
+
+    deletingProduct?.let { product ->
+        AlertDialog(
+            onDismissRequest = { deletingProduct = null },
+            containerColor = palette.card,
+            title = { Text("Delete \"${product.displayName}\"?", color = palette.textPrimary) },
+            text = {
+                Text(
+                    "Deleting this product from the catalog will also permanently delete all active items and history entries linked to it.",
+                    color = palette.textSecondary,
+                    fontSize = 14.sp
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingProduct = null }) {
+                    Text("Cancel", color = palette.textSecondary)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteProduct(product.id)
+                    deletingProduct = null
+                }) {
+                    Text("Delete", color = palette.red, fontWeight = FontWeight.SemiBold)
                 }
             }
         )

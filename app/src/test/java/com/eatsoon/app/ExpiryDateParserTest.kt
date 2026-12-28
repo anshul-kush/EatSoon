@@ -39,4 +39,12 @@ class ExpiryDateParserTest {
         val bad = ExpiryDateParser.extractCandidates("EXP 15/27 CODE 99/99", refNow)
         assertTrue(bad.isEmpty())
     }
+
+    @Test
+    fun doesNotMatchTrailingDayAsMonthYearInsideIsoDate() {
+        val candidates = ExpiryDateParser.extractCandidates("USE BY 2027-02-28", refNow)
+        assertEquals(1, candidates.size)
+        assertEquals(2027, candidates.first().year)
+        assertEquals(2, candidates.first().month)
+    }
 }
