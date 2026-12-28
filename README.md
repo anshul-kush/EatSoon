@@ -6,6 +6,18 @@ Everything lives locally on your phone — **no account, no login, no cloud sync
 
 ---
 
+## The Problem It Solves
+
+In most kitchens, we never really know what's about to expire until we open a cupboard, check packets one by one, or find something already past its date. Food gets wasted, duplicates get bought, and money slips away quietly.
+
+**PantryPing** fixes that with zero effort:
+- Log items once (in seconds after a grocery trip) — even ones that only print `MFG + 36 months`.
+- See what needs attention at a glance (**Expired**, **This Month**, **Next Month**, **Safe**).
+- Get calm, bundled alerts before things expire (daily at **8:00 AM** for anything due within **2 weeks**, plus weekly digests) so you use what you already bought instead of throwing it out.
+- Track optional prices and unique item keys so you know which packet to finish first — and what it cost.
+
+---
+
 ## Features at a Glance
 
 ### 1. Color-Coded Expiry Dashboard
