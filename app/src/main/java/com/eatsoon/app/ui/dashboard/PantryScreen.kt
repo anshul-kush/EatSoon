@@ -307,6 +307,8 @@ fun PantryScreen(
                             text = tag,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
                             color = if (active) Color.White else palette.textSecondary
                         )
                     }

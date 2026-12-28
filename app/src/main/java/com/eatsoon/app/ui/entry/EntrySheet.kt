@@ -278,11 +278,12 @@ fun EntrySheet(
                                 if (state.itemKey.isEmpty()) {
                                     Text(
                                         text = if (state.suggestedKey.isNotBlank()) {
-                                            "Auto: ${state.suggestedKey} (or batch / shop ref)"
+                                            "Auto: ${state.suggestedKey} (or batch ref)"
                                         } else {
-                                            "Auto-generated (or batch / shop ref)"
+                                            "Auto or batch / shop ref"
                                         },
                                         fontSize = 15.sp,
+                                        maxLines = 1,
                                         color = palette.textTertiary
                                     )
                                 }
@@ -438,28 +439,38 @@ fun EntrySheet(
                         .clip(RoundedCornerShape(16.dp))
                         .background(palette.card)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(text = "Storage", fontSize = 15.sp, color = palette.textPrimary)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.pill)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             listOf("None", "Fridge", "Pantry", "Freezer").forEach { tag ->
                                 val active = state.storageTag == tag
                                 Box(
                                     modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (active) palette.blue else palette.pill)
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(if (active) palette.blue else Color.Transparent)
                                         .iosPressable { onStorageChange(tag) }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = tag,
-                                        fontSize = 12.sp,
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         color = if (active) Color.White else palette.textSecondary
                                     )
                                 }
