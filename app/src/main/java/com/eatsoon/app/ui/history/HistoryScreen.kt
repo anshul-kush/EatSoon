@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eatsoon.app.data.local.InventoryItemWithProduct
+import com.eatsoon.app.domain.expiry.ExpiryCalculator
 import com.eatsoon.app.ui.theme.EatSoonTheme
 import com.eatsoon.app.ui.theme.iosPressable
 import java.time.Instant
@@ -124,8 +125,15 @@ fun HistoryScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val meta = buildString {
+                                    append("#${item.itemKey} · ${item.storageTag ?: "None"}")
+                                    if (item.price != null) {
+                                        append(" · ${ExpiryCalculator.formatPrice(item.price)}")
+                                    }
+                                    append(" · Used $dateLabel")
+                                }
                                 Text(
-                                    text = "#${item.itemKey} · ${item.storageTag ?: "None"} · Used $dateLabel",
+                                    text = meta,
                                     fontSize = 12.sp,
                                     color = palette.textSecondary,
                                     modifier = Modifier.padding(top = 2.dp)

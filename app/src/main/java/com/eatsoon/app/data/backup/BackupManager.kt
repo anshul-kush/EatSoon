@@ -7,6 +7,7 @@ import com.eatsoon.app.data.local.InventoryItemEntity
 import com.eatsoon.app.data.local.ProductEntity
 import com.eatsoon.app.data.preferences.SettingsDataStore
 import com.eatsoon.app.data.preferences.UserSettings
+import com.eatsoon.app.domain.expiry.ExpiryCalculator
 import com.eatsoon.app.domain.key.ItemKeyGenerator
 import com.eatsoon.app.domain.normalize.ProductNameNormalizer
 import kotlinx.serialization.SerialName
@@ -18,7 +19,7 @@ import java.time.Instant
 @Serializable
 data class BackupPayload(
     @SerialName("schema_version")
-    val schemaVersion: Int = 2,
+    val schemaVersion: Int = 3,
     @SerialName("exported_at")
     val exportedAt: String,
     @SerialName("app_version")
@@ -51,7 +52,13 @@ data class BackupSettings(
     @SerialName("theme_mode")
     val themeMode: String = "system",
     @SerialName("storage_sections")
-    val storageSections: List<String> = UserSettings.DEFAULT_STORAGE_SECTIONS
+    val storageSections: List<String> = UserSettings.DEFAULT_STORAGE_SECTIONS,
+    @SerialName("daily_alert_enabled")
+    val dailyAlertEnabled: Boolean = true,
+    @SerialName("daily_alert_hour")
+    val dailyAlertHour: Int = 8,
+    @SerialName("daily_alert_minute")
+    val dailyAlertMinute: Int = 0
 )
 
 @Serializable
@@ -80,6 +87,9 @@ data class BackupItem(
     val expiryYear: Int,
     @SerialName("expiry_month")
     val expiryMonth: Int,
+    @SerialName("expiry_day")
+    val expiryDay: Int = 1,
+    val price: Double? = null,
     val quantity: Int = 1,
     @SerialName("storage_tag")
     val storageTag: String? = null,
@@ -112,7 +122,7 @@ class BackupManager(
         val nowIso = Instant.now().toString()
 
         val payload = BackupPayload(
-            schemaVersion = 2,
+            schemaVersion = 3,
             exportedAt = nowIso,
             appVersion = BuildConfig.VERSION_NAME,
             settings = BackupSettings(
@@ -126,7 +136,10 @@ class BackupManager(
                 escalationDay = settings.escalationDay,
                 cameraScannerEnabled = settings.cameraScannerEnabled,
                 themeMode = settings.themeMode.value,
-                storageSections = settings.storageSections
+                storageSections = settings.storageSections,
+                dailyAlertEnabled = settings.dailyAlertEnabled,
+                dailyAlertHour = settings.dailyAlertHour,
+                dailyAlertMinute = settings.dailyAlertMinute
             ),
             products = products.map {
                 BackupProduct(
@@ -145,6 +158,8 @@ class BackupManager(
                     productId = it.productId,
                     expiryYear = it.expiryYear,
                     expiryMonth = it.expiryMonth,
+                    expiryDay = it.expiryDay,
+                    price = it.price,
                     quantity = it.quantity,
                     storageTag = it.storageTag,
                     notes = it.notes,
@@ -161,10 +176,16 @@ class BackupManager(
 
     suspend fun importFromJson(rawJson: String, mode: ImportMode): ImportSummary {
         val payload = json.decodeFromString<BackupPayload>(rawJson)
-        require(payload.schemaVersion in 1..2) { "Unsupported backup schema version: ${payload.schemaVersion}" }
+        require(payload.schemaVersion in 1..3) { "Unsupported backup schema version: ${payload.schemaVersion}" }
         payload.items.forEach { item ->
             require(item.expiryYear in 2000..2100) { "Invalid expiry year ${item.expiryYear} in backup." }
             require(item.expiryMonth in 1..12) { "Invalid expiry month ${item.expiryMonth} in backup." }
+            require(item.expiryDay in 1..ExpiryCalculator.daysInMonth(item.expiryYear, item.expiryMonth)) {
+                "Invalid expiry day ${item.expiryDay} for ${item.expiryYear}-${item.expiryMonth}."
+            }
+            require(item.price == null || (item.price.isFinite() && item.price >= 0.0)) {
+                "Invalid price ${item.price} in backup."
+            }
             require(item.quantity >= 1) { "Invalid quantity ${item.quantity} in backup." }
         }
 
@@ -223,6 +244,8 @@ class BackupManager(
                             productId = mappedProductId,
                             expiryYear = item.expiryYear,
                             expiryMonth = item.expiryMonth,
+                            expiryDay = item.expiryDay.coerceIn(1, ExpiryCalculator.daysInMonth(item.expiryYear, item.expiryMonth)),
+                            price = item.price?.takeIf { p -> p.isFinite() && p >= 0.0 },
                             quantity = item.quantity.coerceAtLeast(1),
                             storageTag = item.storageTag?.takeIf { s -> s.isNotBlank() },
                             notes = item.notes,
@@ -249,7 +272,10 @@ class BackupManager(
                     escalationDay = s.escalationDay,
                     cameraScannerEnabled = s.cameraScannerEnabled,
                     themeMode = s.themeMode,
-                    storageSections = s.storageSections
+                    storageSections = s.storageSections,
+                    dailyAlertEnabled = s.dailyAlertEnabled,
+                    dailyAlertHour = s.dailyAlertHour,
+                    dailyAlertMinute = s.dailyAlertMinute
                 )
                 ImportSummary(validProducts.size, validItems.size)
             } else {
@@ -301,6 +327,8 @@ class BackupManager(
                             productId = mappedProductId,
                             expiryYear = incoming.expiryYear,
                             expiryMonth = incoming.expiryMonth,
+                            expiryDay = incoming.expiryDay.coerceIn(1, ExpiryCalculator.daysInMonth(incoming.expiryYear, incoming.expiryMonth)),
+                            price = incoming.price?.takeIf { p -> p.isFinite() && p >= 0.0 },
                             quantity = incoming.quantity.coerceAtLeast(1),
                             storageTag = incoming.storageTag?.takeIf { s -> s.isNotBlank() },
                             notes = incoming.notes,

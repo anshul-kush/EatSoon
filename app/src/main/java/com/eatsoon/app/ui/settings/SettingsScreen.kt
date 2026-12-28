@@ -82,6 +82,8 @@ fun SettingsScreen(
     settings: UserSettings,
     products: List<ProductEntity>,
     updateState: UpdateDialogState,
+    onToggleDailyAlert: (Boolean) -> Unit,
+    onUpdateDailyAlertTime: (hour: Int, minute: Int) -> Unit,
     onToggleWeeklyDigest: (Boolean) -> Unit,
     onUpdateDigestSchedule: (dayOfWeek: Int, hour: Int, minute: Int) -> Unit,
     onToggleSameMonthEscalation: (Boolean) -> Unit,
@@ -151,6 +153,38 @@ fun SettingsScreen(
         item {
             SectionHeader("REMINDERS")
             GroupedCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Daily 2-Week Alert", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = palette.textPrimary)
+                        Text("Morning check for items due in ≤14 days", fontSize = 12.sp, color = palette.textSecondary)
+                    }
+                    IosSwitch(checked = settings.dailyAlertEnabled, onCheckedChange = onToggleDailyAlert)
+                }
+                if (settings.dailyAlertEnabled) {
+                    InsetDivider()
+                    SettingsRow(
+                        title = "Daily Alert Time",
+                        trailingValue = formatTime12h(settings.dailyAlertHour, settings.dailyAlertMinute),
+                        onClick = {
+                            TimePickerDialog(
+                                context,
+                                { _, hourOfDay, minute ->
+                                    onUpdateDailyAlertTime(hourOfDay, minute)
+                                },
+                                settings.dailyAlertHour,
+                                settings.dailyAlertMinute,
+                                false
+                            ).show()
+                        }
+                    )
+                }
+                InsetDivider()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -270,7 +304,7 @@ fun SettingsScreen(
                 InsetDivider()
                 SettingsRow(
                     title = "Expiry Entry Mode",
-                    trailingValue = if (settings.expiryInputMode == ExpiryInputMode.KEYBOARD) "MM/YY Keys" else "Wheel Picker",
+                    trailingValue = if (settings.expiryInputMode == ExpiryInputMode.KEYBOARD) "DD/MM/YY Keys" else "Wheel Picker",
                     onClick = {
                         val next = if (settings.expiryInputMode == ExpiryInputMode.KEYBOARD) {
                             ExpiryInputMode.PICKER

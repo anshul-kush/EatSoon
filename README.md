@@ -23,7 +23,7 @@ Switch between the Apple Reminders–style **2×2 Grid** or a compact **Segmente
 - **Save & Add Another** — log 10–15 grocery items back-to-back without closing the form.
 - **Smart Autocomplete** — remembers product names you've added before (normalized so `Soybean` and `soybean` don't duplicate) and sorts your most-used items first.
 - **Multiple Batches** — add two packets of the same product with different expiry dates or keys.
-- **Quantity Stepper** — compact `− / +` counter for identical packs.
+- **Quantity Stepper & Optional Price** — compact `− / +` counter for identical packs, plus an optional price field (formatted with your device's currency symbol, shown in Pantry & History).
 - **Optional Notes** — jot down hints like *"Opened"*, brand, or pack size.
 
 ---
@@ -36,8 +36,8 @@ Switch between the Apple Reminders–style **2×2 Grid** or a compact **Segmente
 ---
 
 ### 4. Flexible Date Entry (No Mental Math)
-- **Expiry Date (`MM/YY` or Picker)** — toggle inline between fast numeric keyboard entry (`0227` → `02/27`) and a Cupertino-style **Month / Year** scroll wheel. Remembers whichever mode you used last.
-- **MFG + Shelf Life** — for items like razor blades, cosmetics, or medicine that only list a manufacturing date (e.g. `01/27`) and *"Best before 36 months"*, pick a preset (`6m`, `12m`, `18m`, `24m`, `36m`, `60m`) or type custom months. PantryPing calculates `01/30` automatically.
+- **Expiry Date (`DD/MM/YY` or Picker)** — toggle inline between fast numeric keyboard entry (`301226` → `30/12/26`) and a Cupertino-style **Day / Month / Year** scroll wheel, with quick pills (**`Today`**, **`Tomorrow`**, **`+7 days`**, **`+14 days`**). Remembers whichever input mode you used last.
+- **MFG + Shelf Life** — for items like razor blades, cosmetics, or medicine that only list a manufacturing date (e.g. `01/27`) and *"Best before 36 months"*, pick a preset (`6m`, `12m`, `18m`, `24m`, `36m`, `60m`) or type custom months. PantryPing calculates `01/01/30` automatically.
 - **Optional Camera Date Scan (OCR)** — off by default for a minimal form. Enable **Settings → Camera Date Scanner** to scan `EXP` / `BB` stamps on-device using Google ML Kit (prioritizes expiry dates over `MFG` / `PKD`).
 
 ---
@@ -59,10 +59,10 @@ Switch between the Apple Reminders–style **2×2 Grid** or a compact **Segmente
 ---
 
 ### 7. Calm, Bundled Reminders
-- **Weekly Digest** — one single summary notification (default **Sunday at 10:00 AM**) listing items expiring next month instead of spamming per item.
-- **Same-Month Escalation** — optional second reminder (default **Wednesday at 10:00 AM**) for items expiring this month until you mark them consumed.
-- Customize days and time in **Settings**, or turn either toggle off.
-- Stays completely silent when nothing is expiring, and automatically reschedules after phone restarts or timezone changes.
+- **Daily 2-Week Alert** — one morning summary notification (default **8:00 AM**) whenever any active item expires within the next **14 days** (silent when empty).
+- **Weekly Digest** — one summary notification (default **Sunday at 10:00 AM**) listing items expiring next month.
+- **Same-Month Escalation** — optional second weekly reminder (default **Wednesday at 10:00 AM**) for items expiring this month until you mark them consumed.
+- Customize days and times in **Settings**, or turn any toggle off. Automatically reschedules after phone restarts or timezone changes.
 
 ---
 

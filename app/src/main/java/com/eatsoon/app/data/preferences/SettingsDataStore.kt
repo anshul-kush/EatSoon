@@ -61,6 +61,9 @@ data class UserSettings(
     val cameraScannerEnabled: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val storageSections: List<String> = DEFAULT_STORAGE_SECTIONS,
+    val dailyAlertEnabled: Boolean = true,
+    val dailyAlertHour: Int = 8,
+    val dailyAlertMinute: Int = 0,
     val lastBackupAt: String? = null
 ) {
     companion object {
@@ -83,6 +86,9 @@ class SettingsDataStore(private val context: Context) {
         val CAMERA_SCANNER_ENABLED = booleanPreferencesKey("camera_scanner_enabled")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val STORAGE_SECTIONS = stringPreferencesKey("storage_sections")
+        val DAILY_ALERT_ENABLED = booleanPreferencesKey("daily_alert_enabled")
+        val DAILY_ALERT_HOUR = intPreferencesKey("daily_alert_hour")
+        val DAILY_ALERT_MINUTE = intPreferencesKey("daily_alert_minute")
         val LAST_BACKUP_AT = stringPreferencesKey("last_backup_at")
     }
 
@@ -111,6 +117,9 @@ class SettingsDataStore(private val context: Context) {
             cameraScannerEnabled = prefs[Keys.CAMERA_SCANNER_ENABLED] ?: false,
             themeMode = ThemeMode.from(prefs[Keys.THEME_MODE]),
             storageSections = sections,
+            dailyAlertEnabled = prefs[Keys.DAILY_ALERT_ENABLED] ?: true,
+            dailyAlertHour = prefs[Keys.DAILY_ALERT_HOUR] ?: 8,
+            dailyAlertMinute = prefs[Keys.DAILY_ALERT_MINUTE] ?: 0,
             lastBackupAt = prefs[Keys.LAST_BACKUP_AT]
         )
     }
@@ -162,6 +171,17 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.STORAGE_SECTIONS] = json.encodeToString(cleaned) }
     }
 
+    suspend fun setDailyAlertEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DAILY_ALERT_ENABLED] = enabled }
+    }
+
+    suspend fun setDailyAlertTime(hour: Int, minute: Int) {
+        context.dataStore.edit {
+            it[Keys.DAILY_ALERT_HOUR] = hour.coerceIn(0, 23)
+            it[Keys.DAILY_ALERT_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
     suspend fun setLastBackupAt(isoTimestamp: String) {
         context.dataStore.edit { it[Keys.LAST_BACKUP_AT] = isoTimestamp }
     }
@@ -177,7 +197,10 @@ class SettingsDataStore(private val context: Context) {
         escalationDay: Int,
         cameraScannerEnabled: Boolean,
         themeMode: String,
-        storageSections: List<String>
+        storageSections: List<String>,
+        dailyAlertEnabled: Boolean,
+        dailyAlertHour: Int,
+        dailyAlertMinute: Int
     ) {
         val cleanedSections = storageSections
             .map { it.trim() }
@@ -196,6 +219,9 @@ class SettingsDataStore(private val context: Context) {
             it[Keys.CAMERA_SCANNER_ENABLED] = cameraScannerEnabled
             it[Keys.THEME_MODE] = ThemeMode.from(themeMode).value
             it[Keys.STORAGE_SECTIONS] = json.encodeToString(cleanedSections)
+            it[Keys.DAILY_ALERT_ENABLED] = dailyAlertEnabled
+            it[Keys.DAILY_ALERT_HOUR] = dailyAlertHour.coerceIn(0, 23)
+            it[Keys.DAILY_ALERT_MINUTE] = dailyAlertMinute.coerceIn(0, 59)
         }
     }
 }

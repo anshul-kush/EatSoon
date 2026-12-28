@@ -60,12 +60,12 @@ interface InventoryDao {
         """
         SELECT
             i.id, i.item_key, i.product_id, p.display_name, p.normalized_name,
-            i.expiry_year, i.expiry_month, i.quantity, i.storage_tag,
+            i.expiry_year, i.expiry_month, i.expiry_day, i.price, i.quantity, i.storage_tag,
             i.notes, i.status, i.created_at, i.archived_at
         FROM inventory_items i
         INNER JOIN products p ON p.id = i.product_id
         WHERE i.status = 'active'
-        ORDER BY i.expiry_year ASC, i.expiry_month ASC, p.display_name ASC
+        ORDER BY i.expiry_year ASC, i.expiry_month ASC, i.expiry_day ASC, p.display_name ASC
         """
     )
     fun observeActiveWithProduct(): Flow<List<InventoryItemWithProduct>>
@@ -74,7 +74,7 @@ interface InventoryDao {
         """
         SELECT
             i.id, i.item_key, i.product_id, p.display_name, p.normalized_name,
-            i.expiry_year, i.expiry_month, i.quantity, i.storage_tag,
+            i.expiry_year, i.expiry_month, i.expiry_day, i.price, i.quantity, i.storage_tag,
             i.notes, i.status, i.created_at, i.archived_at
         FROM inventory_items i
         INNER JOIN products p ON p.id = i.product_id
@@ -88,12 +88,12 @@ interface InventoryDao {
         """
         SELECT
             i.id, i.item_key, i.product_id, p.display_name, p.normalized_name,
-            i.expiry_year, i.expiry_month, i.quantity, i.storage_tag,
+            i.expiry_year, i.expiry_month, i.expiry_day, i.price, i.quantity, i.storage_tag,
             i.notes, i.status, i.created_at, i.archived_at
         FROM inventory_items i
         INNER JOIN products p ON p.id = i.product_id
         WHERE i.status = 'active'
-        ORDER BY i.expiry_year ASC, i.expiry_month ASC, p.display_name ASC
+        ORDER BY i.expiry_year ASC, i.expiry_month ASC, i.expiry_day ASC, p.display_name ASC
         """
     )
     suspend fun getActiveWithProduct(): List<InventoryItemWithProduct>

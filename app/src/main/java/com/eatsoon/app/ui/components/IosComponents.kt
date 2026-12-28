@@ -170,6 +170,103 @@ fun CupertinoMonthYearPicker(
     }
 }
 
+/**
+ * Cupertino-style three-column scroll wheel picker for full DD/MM/YY expiry dates.
+ */
+@Composable
+fun CupertinoDayMonthYearPicker(
+    selectedDay: Int,
+    selectedMonth: Int,
+    selectedYear: Int,
+    years: List<Int>,
+    onSelectionChanged: (year: Int, month: Int, day: Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val monthsShort = remember {
+        listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    }
+    val maxDay = com.eatsoon.app.domain.expiry.ExpiryCalculator.daysInMonth(selectedYear, selectedMonth)
+    val days = remember(maxDay) { (1..maxDay).toList() }
+    val safeDay = selectedDay.coerceIn(1, maxDay)
+    val palette = EatSoonTheme.palette
+    val itemHeight = 36.dp
+    val pickerHeight = itemHeight * 3
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(pickerHeight)
+            .padding(horizontal = 12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .height(itemHeight)
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.wheelBand)
+        )
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            WheelColumn(
+                items = days.map { it.toString() },
+                selectedIndex = (safeDay - 1).coerceIn(0, days.lastIndex),
+                onIndexSelected = { idx -> onSelectionChanged(selectedYear, selectedMonth, days[idx]) },
+                modifier = Modifier.weight(0.8f),
+                useTabularNumbers = true
+            )
+            WheelColumn(
+                items = monthsShort,
+                selectedIndex = (selectedMonth - 1).coerceIn(0, 11),
+                onIndexSelected = { idx ->
+                    val newMonth = idx + 1
+                    val clampedDay = safeDay.coerceAtMost(
+                        com.eatsoon.app.domain.expiry.ExpiryCalculator.daysInMonth(selectedYear, newMonth)
+                    )
+                    onSelectionChanged(selectedYear, newMonth, clampedDay)
+                },
+                modifier = Modifier.weight(1f)
+            )
+            WheelColumn(
+                items = years.map { it.toString() },
+                selectedIndex = years.indexOf(selectedYear).coerceAtLeast(0),
+                onIndexSelected = { idx ->
+                    val newYear = years[idx]
+                    val clampedDay = safeDay.coerceAtMost(
+                        com.eatsoon.app.domain.expiry.ExpiryCalculator.daysInMonth(newYear, selectedMonth)
+                    )
+                    onSelectionChanged(newYear, selectedMonth, clampedDay)
+                },
+                modifier = Modifier.weight(1.1f),
+                useTabularNumbers = true
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(itemHeight)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(palette.card, palette.card.copy(alpha = 0f))
+                    )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(itemHeight)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(palette.card.copy(alpha = 0f), palette.card)
+                    )
+                )
+        )
+    }
+}
+
 @Composable
 private fun WheelColumn(
     items: List<String>,

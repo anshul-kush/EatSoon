@@ -54,9 +54,11 @@ import com.eatsoon.app.data.preferences.ExpiryInputMode
 import com.eatsoon.app.domain.expiry.ExpiryCalculator
 import com.eatsoon.app.ui.DateEntryKind
 import com.eatsoon.app.ui.EntrySheetState
+import com.eatsoon.app.ui.components.CupertinoDayMonthYearPicker
 import com.eatsoon.app.ui.components.CupertinoMonthYearPicker
 import com.eatsoon.app.ui.theme.EatSoonTheme
 import com.eatsoon.app.ui.theme.iosPressable
+import java.time.LocalDate
 import java.time.YearMonth
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,9 +76,12 @@ fun EntrySheet(
     onShelfLifeChange: (String) -> Unit,
     onMmYyChange: (String) -> Unit,
     onPickerChange: (year: Int, month: Int) -> Unit,
+    onDayPickerChange: (year: Int, month: Int, day: Int) -> Unit,
+    onSetExpiryOffsetDays: (Long) -> Unit,
     onToggleExpiryMode: () -> Unit,
     onOpenScanner: () -> Unit,
     onStorageChange: (String) -> Unit,
+    onPriceChange: (String) -> Unit,
     onQtyDecrement: () -> Unit,
     onQtyIncrement: () -> Unit,
     onNotesChange: (String) -> Unit,
@@ -113,14 +118,14 @@ fun EntrySheet(
         null
     }
 
-    val parsedDate = if (isMfgMode) {
-        computedMfgExpiry
+    val expiryResolvedDate: LocalDate? = if (isMfgMode) {
+        computedMfgExpiry?.let { LocalDate.of(it.first, it.second, 1) }
     } else if (expiryInputMode == ExpiryInputMode.KEYBOARD) {
-        ExpiryCalculator.parseMMYY(state.mmYyText)
+        ExpiryCalculator.parseDDMMYY(state.mmYyText)
     } else {
-        state.pickerYear to state.pickerMonth
+        ExpiryCalculator.toLocalDate(state.pickerYear, state.pickerMonth, state.pickerDay)
     }
-    val isPastDate = parsedDate != null && ExpiryCalculator.deltaMonths(parsedDate.first, parsedDate.second) < 0
+    val isPastDate = expiryResolvedDate != null && expiryResolvedDate.isBefore(LocalDate.now())
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -370,7 +375,7 @@ fun EntrySheet(
                             color = palette.textSecondary
                         )
                         Text(
-                            text = "Stored as YYYY-MM",
+                            text = if (isMfgMode) "Stored as 1st of month (DD/MM/YY)" else "Format: DD/MM/YY",
                             fontSize = 12.sp,
                             color = palette.textTertiary
                         )
@@ -431,7 +436,7 @@ fun EntrySheet(
                                 Box(modifier = Modifier.weight(1f)) {
                                     if (activeMmYyText.isEmpty()) {
                                         Text(
-                                            text = if (isMfgMode) "MFG MM/YY (e.g. 0127)" else "MM/YY (e.g. 0227)",
+                                            text = if (isMfgMode) "MFG MM/YY (e.g. 0127)" else "DD/MM/YY (e.g. 301226)",
                                             fontSize = 16.sp,
                                             color = palette.textTertiary
                                         )
@@ -467,8 +472,11 @@ fun EntrySheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = (if (isMfgMode) "MFG: " else "") +
-                                        ExpiryCalculator.formatFullMonthShortYear(activePickerYear, activePickerMonth),
+                                    text = if (isMfgMode) {
+                                        "MFG: ${ExpiryCalculator.formatFullMonthShortYear(activePickerYear, activePickerMonth)}"
+                                    } else {
+                                        "${ExpiryCalculator.formatDayMonthShort(state.pickerYear, state.pickerMonth, state.pickerDay)} ${state.pickerYear}"
+                                    },
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = palette.blue,
@@ -481,13 +489,65 @@ fun EntrySheet(
                                     onToggleMode = onToggleExpiryMode
                                 )
                             }
-                            CupertinoMonthYearPicker(
-                                selectedMonth = activePickerMonth,
-                                selectedYear = activePickerYear,
-                                years = years,
-                                onSelectionChanged = onPickerChange,
-                                modifier = Modifier.padding(bottom = 8.dp)
+                            if (isMfgMode) {
+                                CupertinoMonthYearPicker(
+                                    selectedMonth = activePickerMonth,
+                                    selectedYear = activePickerYear,
+                                    years = years,
+                                    onSelectionChanged = onPickerChange,
+                                    modifier = Modifier.padding(bottom = 8.dp)
+                                )
+                            } else {
+                                CupertinoDayMonthYearPicker(
+                                    selectedDay = state.pickerDay,
+                                    selectedMonth = state.pickerMonth,
+                                    selectedYear = state.pickerYear,
+                                    years = years,
+                                    onSelectionChanged = onDayPickerChange,
+                                    modifier = Modifier.padding(bottom = 8.dp)
+                                )
+                            }
+                        }
+
+                        if (!isMfgMode) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = palette.divider,
+                                modifier = Modifier.padding(start = 16.dp)
                             )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    0L to "Today",
+                                    1L to "Tomorrow",
+                                    7L to "+7 days",
+                                    14L to "+14 days"
+                                ).forEach { (offset, label) ->
+                                    val target = LocalDate.now().plusDays(offset)
+                                    val active = expiryResolvedDate == target
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (active) palette.orangeBg else palette.pill)
+                                            .iosPressable { onSetExpiryOffsetDays(offset) }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            color = if (active) palette.orangeText else palette.textSecondary
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         if (isMfgMode) {
@@ -585,7 +645,7 @@ fun EntrySheet(
                                             color = palette.textSecondary
                                         )
                                         Text(
-                                            text = "${ExpiryCalculator.formatMMYY(computedMfgExpiry.first, computedMfgExpiry.second)} (${ExpiryCalculator.formatFullMonthShortYear(computedMfgExpiry.first, computedMfgExpiry.second)})",
+                                            text = "${ExpiryCalculator.formatDDMMYY(computedMfgExpiry.first, computedMfgExpiry.second, 1)} (${ExpiryCalculator.formatFullMonthShortYear(computedMfgExpiry.first, computedMfgExpiry.second)})",
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = palette.blue,
@@ -697,6 +757,72 @@ fun EntrySheet(
                                 }
                             }
                         }
+                    }
+
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = palette.divider,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(text = "Price", fontSize = 15.sp, color = palette.textPrimary)
+                        val currencySymbol = remember {
+                            runCatching { java.util.Currency.getInstance(java.util.Locale.getDefault()).symbol }
+                                .getOrNull()?.takeIf { it.isNotBlank() } ?: "₹"
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.pill)
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = currencySymbol,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textSecondary,
+                                modifier = Modifier.padding(end = 4.dp)
+                            )
+                            Box(modifier = Modifier.width(86.dp)) {
+                                if (state.priceText.isEmpty()) {
+                                    Text(
+                                        text = "Optional",
+                                        fontSize = 15.sp,
+                                        color = palette.textTertiary
+                                    )
+                                }
+                                BasicTextField(
+                                    value = state.priceText,
+                                    onValueChange = onPriceChange,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    textStyle = TextStyle(
+                                        color = palette.textPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    cursorBrush = SolidColor(palette.blue),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                    if (state.priceError != null) {
+                        Text(
+                            text = state.priceError,
+                            fontSize = 12.sp,
+                            color = palette.red,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                        )
                     }
 
                     HorizontalDivider(

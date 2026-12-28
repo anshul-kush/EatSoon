@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.YearMonth
 
 enum class MainNavDestination { PANTRY, HISTORY, SETTINGS }
@@ -42,13 +43,16 @@ data class EntrySheetState(
     val dateEntryKind: DateEntryKind = DateEntryKind.EXPIRY,
     val mmYyText: String = "",
     val mmYyError: String? = null,
-    val pickerYear: Int = YearMonth.now().year,
-    val pickerMonth: Int = YearMonth.now().monthValue,
+    val pickerYear: Int = LocalDate.now().year,
+    val pickerMonth: Int = LocalDate.now().monthValue,
+    val pickerDay: Int = LocalDate.now().dayOfMonth,
     val mfgMmYyText: String = "",
     val mfgPickerYear: Int = YearMonth.now().year,
     val mfgPickerMonth: Int = YearMonth.now().monthValue,
     val shelfLifeMonthsText: String = "36",
     val storageTag: String = "Pantry",
+    val priceText: String = "",
+    val priceError: String? = null,
     val quantity: Int = 1,
     val notes: String = "",
     val savedFlash: String? = null,
@@ -120,8 +124,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             activeItems.collect { items ->
                 if (!hasAutoSelectedInitialBucket && items.isNotEmpty()) {
                     hasAutoSelectedInitialBucket = true
-                    val now = YearMonth.now()
-                    val buckets = items.map { ExpiryCalculator.classify(it.expiryYear, it.expiryMonth, now) }.toSet()
+                    val today = LocalDate.now()
+                    val buckets = items.map {
+                        ExpiryCalculator.classify(it.expiryYear, it.expiryMonth, it.expiryDay, today)
+                    }.toSet()
                     _selectedBucket.value = when {
                         ExpiryBucket.THIS_MONTH in buckets -> ExpiryBucket.THIS_MONTH
                         ExpiryBucket.NEXT_MONTH in buckets -> ExpiryBucket.NEXT_MONTH
@@ -153,7 +159,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openAddSheet(prefillName: String = "", prefillStorage: String? = null) {
-        val defaultMonth = YearMonth.now().plusMonths(1)
+        val defaultDate = LocalDate.now().plusMonths(1)
         val available = settings.value.storageSections
         val candidateStorage = prefillStorage ?: _entrySheet.value.storageTag
         val keepStorage = if (available.any { it.equals(candidateStorage, ignoreCase = true) }) {
@@ -166,10 +172,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             itemKey = "",
             suggestedKey = "",
             name = prefillName,
-            pickerYear = defaultMonth.year,
-            pickerMonth = defaultMonth.monthValue,
+            pickerYear = defaultDate.year,
+            pickerMonth = defaultDate.monthValue,
+            pickerDay = defaultDate.dayOfMonth,
             mmYyText = "",
             storageTag = keepStorage,
+            priceText = "",
+            priceError = null,
             quantity = 1,
             notes = ""
         )
@@ -187,8 +196,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             name = item.displayName,
             pickerYear = item.expiryYear,
             pickerMonth = item.expiryMonth,
-            mmYyText = ExpiryCalculator.formatMMYY(item.expiryYear, item.expiryMonth),
+            pickerDay = item.expiryDay,
+            mmYyText = ExpiryCalculator.formatDDMMYY(item.expiryYear, item.expiryMonth, item.expiryDay),
             storageTag = item.storageTag ?: "None",
+            priceText = item.price?.let { p ->
+                if (p % 1.0 == 0.0) p.toLong().toString() else "%.2f".format(java.util.Locale.US, p)
+            } ?: "",
+            priceError = null,
             quantity = item.quantity,
             notes = item.notes
         )
@@ -256,27 +270,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateEntryMmYy(raw: String) {
-        val masked = ExpiryCalculator.formatMmYyInputMask(raw)
-        val parsed = if (masked.length == 5) ExpiryCalculator.parseMMYY(masked) else null
-        val error = if (masked.length == 5 && parsed == null) {
-            "Enter a valid month between 01 and 12."
-        } else {
-            null
-        }
         val sh = _entrySheet.value
-        _entrySheet.value = if (sh.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE) {
-            sh.copy(
+        if (sh.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE) {
+            val masked = ExpiryCalculator.formatMmYyInputMask(raw)
+            val parsed = if (masked.length == 5) ExpiryCalculator.parseMMYY(masked) else null
+            val error = if (masked.length == 5 && parsed == null) {
+                "Enter a valid month between 01 and 12."
+            } else {
+                null
+            }
+            _entrySheet.value = sh.copy(
                 mfgMmYyText = masked,
                 mmYyError = error,
                 mfgPickerYear = parsed?.first ?: sh.mfgPickerYear,
                 mfgPickerMonth = parsed?.second ?: sh.mfgPickerMonth
             )
         } else {
-            sh.copy(
+            val masked = ExpiryCalculator.formatDdMmYyInputMask(raw)
+            val parsed = if (masked.length == 8) ExpiryCalculator.parseDDMMYY(masked) else null
+            val error = if (masked.length == 8 && parsed == null) {
+                "Enter a valid date (DD/MM/YY)."
+            } else {
+                null
+            }
+            _entrySheet.value = sh.copy(
                 mmYyText = masked,
                 mmYyError = error,
-                pickerYear = parsed?.first ?: sh.pickerYear,
-                pickerMonth = parsed?.second ?: sh.pickerMonth
+                pickerYear = parsed?.year ?: sh.pickerYear,
+                pickerMonth = parsed?.monthValue ?: sh.pickerMonth,
+                pickerDay = parsed?.dayOfMonth ?: sh.pickerDay
             )
         }
     }
@@ -291,13 +313,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 mmYyError = null
             )
         } else {
+            val clamped = sh.pickerDay.coerceIn(1, ExpiryCalculator.daysInMonth(year, month))
             sh.copy(
                 pickerYear = year,
                 pickerMonth = month,
-                mmYyText = ExpiryCalculator.formatMMYY(year, month),
+                pickerDay = clamped,
+                mmYyText = ExpiryCalculator.formatDDMMYY(year, month, clamped),
                 mmYyError = null
             )
         }
+    }
+
+    fun updateEntryDayPicker(year: Int, month: Int, day: Int) {
+        val clamped = day.coerceIn(1, ExpiryCalculator.daysInMonth(year, month))
+        _entrySheet.value = _entrySheet.value.copy(
+            pickerYear = year,
+            pickerMonth = month,
+            pickerDay = clamped,
+            mmYyText = ExpiryCalculator.formatDDMMYY(year, month, clamped),
+            mmYyError = null
+        )
+    }
+
+    fun setExpiryOffsetDays(daysFromToday: Long) {
+        val target = LocalDate.now().plusDays(daysFromToday)
+        updateEntryDayPicker(target.year, target.monthValue, target.dayOfMonth)
     }
 
     fun updateDateEntryKind(kind: DateEntryKind) {
@@ -325,9 +365,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _entrySheet.value = sh.copy(mfgPickerYear = parsed.first, mfgPickerMonth = parsed.second, mmYyError = null)
                 }
             } else {
-                val parsed = ExpiryCalculator.parseMMYY(sh.mmYyText)
+                val parsed = ExpiryCalculator.parseDDMMYY(sh.mmYyText)
                 if (parsed != null) {
-                    _entrySheet.value = sh.copy(pickerYear = parsed.first, pickerMonth = parsed.second, mmYyError = null)
+                    _entrySheet.value = sh.copy(
+                        pickerYear = parsed.year,
+                        pickerMonth = parsed.monthValue,
+                        pickerDay = parsed.dayOfMonth,
+                        mmYyError = null
+                    )
                 }
             }
             ExpiryInputMode.PICKER
@@ -339,7 +384,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             } else {
                 _entrySheet.value = sh.copy(
-                    mmYyText = ExpiryCalculator.formatMMYY(sh.pickerYear, sh.pickerMonth),
+                    mmYyText = ExpiryCalculator.formatDDMMYY(sh.pickerYear, sh.pickerMonth, sh.pickerDay),
                     mmYyError = null
                 )
             }
@@ -414,6 +459,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _entrySheet.value = _entrySheet.value.copy(storageTag = tag)
     }
 
+    fun updateEntryPrice(raw: String) {
+        // Keep only digits and a single decimal point (up to 2 decimal places)
+        val filtered = buildString {
+            var seenDot = false
+            var decimals = 0
+            for (ch in raw) {
+                if (ch.isDigit()) {
+                    if (seenDot) {
+                        if (decimals < 2) {
+                            append(ch)
+                            decimals++
+                        }
+                    } else if (length < 8) {
+                        append(ch)
+                    }
+                } else if (ch == '.' && !seenDot) {
+                    seenDot = true
+                    append(if (isEmpty()) "0." else ".")
+                }
+            }
+        }
+        _entrySheet.value = _entrySheet.value.copy(priceText = filtered, priceError = null)
+    }
+
     fun incrementEntryQty() {
         _entrySheet.value = _entrySheet.value.copy(quantity = _entrySheet.value.quantity + 1)
     }
@@ -449,7 +518,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             sh.copy(
                 pickerYear = year,
                 pickerMonth = month,
-                mmYyText = ExpiryCalculator.formatMMYY(year, month),
+                pickerDay = 1,
+                mmYyText = ExpiryCalculator.formatDDMMYY(year, month, 1),
                 mmYyError = null
             )
         }
@@ -466,7 +536,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val mode = settings.value.expiryInputMode
-        val (year, month) = if (sh.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE) {
+        val year: Int
+        val month: Int
+        val day: Int
+        if (sh.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE) {
             val mfg = if (mode == ExpiryInputMode.KEYBOARD) {
                 ExpiryCalculator.parseMMYY(sh.mfgMmYyText) ?: run {
                     _entrySheet.value = sh.copy(mmYyError = "Enter MFG date as MM/YY (month 01–12).")
@@ -479,19 +552,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _entrySheet.value = sh.copy(mmYyError = "Enter shelf life in months (e.g. 36).")
                 return
             }
-            ExpiryCalculator.addMonths(mfg.first, mfg.second, months)
+            val calc = ExpiryCalculator.addMonths(mfg.first, mfg.second, months)
+            year = calc.first
+            month = calc.second
+            day = 1
         } else {
             if (mode == ExpiryInputMode.KEYBOARD) {
-                ExpiryCalculator.parseMMYY(sh.mmYyText) ?: run {
-                    _entrySheet.value = sh.copy(mmYyError = "Enter expiry as MM/YY (month 01–12).")
+                val parsed = ExpiryCalculator.parseDDMMYY(sh.mmYyText) ?: run {
+                    _entrySheet.value = sh.copy(mmYyError = "Enter expiry as DD/MM/YY (e.g. 30/12/26).")
                     return
                 }
+                year = parsed.year
+                month = parsed.monthValue
+                day = parsed.dayOfMonth
             } else {
-                sh.pickerYear to sh.pickerMonth
+                year = sh.pickerYear
+                month = sh.pickerMonth
+                day = sh.pickerDay.coerceIn(1, ExpiryCalculator.daysInMonth(sh.pickerYear, sh.pickerMonth))
             }
         }
 
-        _entrySheet.value = sh.copy(isSaving = true, nameError = null, mmYyError = null, itemKeyError = null)
+        val trimmedPrice = sh.priceText.trim()
+        val parsedPrice: Double? = if (trimmedPrice.isEmpty()) {
+            null
+        } else {
+            ExpiryCalculator.parsePriceInput(trimmedPrice) ?: run {
+                _entrySheet.value = sh.copy(priceError = "Enter a valid price.")
+                return
+            }
+        }
+
+        _entrySheet.value = sh.copy(isSaving = true, nameError = null, mmYyError = null, itemKeyError = null, priceError = null)
         viewModelScope.launch {
             val result = repository.saveItem(
                 editId = sh.editId,
@@ -499,17 +590,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 rawName = name,
                 expiryYear = year,
                 expiryMonth = month,
+                expiryDay = day,
+                price = parsedPrice,
                 quantity = sh.quantity,
                 storageTag = sh.storageTag,
                 notes = sh.notes
             )
             result.onSuccess { assignedKey ->
-                val targetBucket = ExpiryCalculator.classify(year, month)
+                val targetBucket = ExpiryCalculator.classify(year, month, day)
                 _selectedBucket.value = targetBucket
                 _currentNav.value = MainNavDestination.PANTRY
 
                 if (addAnother) {
-                    val formatted = ExpiryCalculator.formatMMYY(year, month)
+                    val formatted = ExpiryCalculator.formatDDMMYY(year, month, day)
                     _entrySheet.value = sh.copy(
                         editId = null,
                         itemKey = "",
@@ -521,6 +614,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         mmYyText = "",
                         mfgMmYyText = "",
                         mmYyError = null,
+                        priceText = "",
+                        priceError = null,
                         quantity = 1,
                         notes = "",
                         suggestions = emptyList(),
@@ -569,6 +664,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val allowedSections = settingsStore.getCurrent().storageSections
             repository.restore(action.previousState, allowedSections)
                 .onFailure { showBanner(it.message ?: "Could not undo action.") }
+        }
+    }
+
+    fun toggleDailyAlert(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsStore.setDailyAlertEnabled(enabled)
+            ScheduleManager.rescheduleAll(app, settingsStore.getCurrent())
+        }
+    }
+
+    fun updateDailyAlertTime(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            settingsStore.setDailyAlertTime(hour, minute)
+            ScheduleManager.rescheduleAll(app, settingsStore.getCurrent())
         }
     }
 

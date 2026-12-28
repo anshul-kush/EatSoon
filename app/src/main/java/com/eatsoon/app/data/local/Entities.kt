@@ -52,6 +52,9 @@ data class InventoryItemEntity(
     val expiryYear: Int,
     @ColumnInfo(name = "expiry_month")
     val expiryMonth: Int,
+    @ColumnInfo(name = "expiry_day")
+    val expiryDay: Int = 1,
+    val price: Double? = null,
     val quantity: Int = 1,
     @ColumnInfo(name = "storage_tag")
     val storageTag: String? = null,
@@ -82,6 +85,9 @@ data class InventoryItemWithProduct(
     val expiryYear: Int,
     @ColumnInfo(name = "expiry_month")
     val expiryMonth: Int,
+    @ColumnInfo(name = "expiry_day")
+    val expiryDay: Int,
+    val price: Double?,
     val quantity: Int,
     @ColumnInfo(name = "storage_tag")
     val storageTag: String?,
