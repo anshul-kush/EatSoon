@@ -1,0 +1,266 @@
+package com.eatsoon.app.data.backup
+
+import androidx.room.withTransaction
+import com.eatsoon.app.BuildConfig
+import com.eatsoon.app.data.local.AppDatabase
+import com.eatsoon.app.data.local.InventoryItemEntity
+import com.eatsoon.app.data.local.ProductEntity
+import com.eatsoon.app.data.preferences.SettingsDataStore
+import com.eatsoon.app.domain.normalize.ProductNameNormalizer
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.time.Instant
+
+@Serializable
+data class BackupPayload(
+    @SerialName("schema_version")
+    val schemaVersion: Int = 1,
+    @SerialName("exported_at")
+    val exportedAt: String,
+    @SerialName("app_version")
+    val appVersion: String = BuildConfig.VERSION_NAME,
+    val settings: BackupSettings = BackupSettings(),
+    val products: List<BackupProduct> = emptyList(),
+    val items: List<BackupItem> = emptyList()
+)
+
+@Serializable
+data class BackupSettings(
+    @SerialName("expiry_input_mode")
+    val expiryInputMode: String = "keyboard",
+    @SerialName("header_layout_mode")
+    val headerLayoutMode: String = "grid",
+    @SerialName("weekly_digest_enabled")
+    val weeklyDigestEnabled: Boolean = true,
+    @SerialName("weekly_digest_day")
+    val weeklyDigestDay: Int = 7,
+    @SerialName("weekly_digest_hour")
+    val weeklyDigestHour: Int = 10,
+    @SerialName("weekly_digest_minute")
+    val weeklyDigestMinute: Int = 0,
+    @SerialName("same_month_escalation_enabled")
+    val sameMonthEscalationEnabled: Boolean = true,
+    @SerialName("escalation_day")
+    val escalationDay: Int = 3
+)
+
+@Serializable
+data class BackupProduct(
+    val id: String,
+    @SerialName("display_name")
+    val displayName: String,
+    @SerialName("normalized_name")
+    val normalizedName: String,
+    @SerialName("usage_count")
+    val usageCount: Int = 1,
+    @SerialName("default_storage")
+    val defaultStorage: String? = null,
+    @SerialName("last_used_at")
+    val lastUsedAt: String
+)
+
+@Serializable
+data class BackupItem(
+    val id: String,
+    @SerialName("product_id")
+    val productId: String,
+    @SerialName("expiry_year")
+    val expiryYear: Int,
+    @SerialName("expiry_month")
+    val expiryMonth: Int,
+    val quantity: Int = 1,
+    @SerialName("storage_tag")
+    val storageTag: String? = null,
+    val notes: String = "",
+    val status: String = InventoryItemEntity.STATUS_ACTIVE,
+    @SerialName("created_at")
+    val createdAt: String,
+    @SerialName("archived_at")
+    val archivedAt: String? = null
+)
+
+enum class ImportMode { MERGE, REPLACE }
+
+data class ImportSummary(val productsImported: Int, val itemsImported: Int)
+
+class BackupManager(
+    private val database: AppDatabase,
+    private val settingsStore: SettingsDataStore
+) {
+    private val json = Json {
+        prettyPrint = true
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    suspend fun exportToJson(): String {
+        val products = database.productDao().getAll()
+        val items = database.inventoryDao().getAllRaw()
+        val settings = settingsStore.getCurrent()
+        val nowIso = Instant.now().toString()
+
+        val payload = BackupPayload(
+            schemaVersion = 1,
+            exportedAt = nowIso,
+            appVersion = BuildConfig.VERSION_NAME,
+            settings = BackupSettings(
+                expiryInputMode = settings.expiryInputMode.value,
+                headerLayoutMode = settings.headerLayoutMode.value,
+                weeklyDigestEnabled = settings.weeklyDigestEnabled,
+                weeklyDigestDay = settings.weeklyDigestDay,
+                weeklyDigestHour = settings.weeklyDigestHour,
+                weeklyDigestMinute = settings.weeklyDigestMinute,
+                sameMonthEscalationEnabled = settings.sameMonthEscalationEnabled,
+                escalationDay = settings.escalationDay
+            ),
+            products = products.map {
+                BackupProduct(
+                    id = it.id,
+                    displayName = it.displayName,
+                    normalizedName = it.normalizedName,
+                    usageCount = it.usageCount,
+                    defaultStorage = it.defaultStorage,
+                    lastUsedAt = it.lastUsedAt
+                )
+            },
+            items = items.map {
+                BackupItem(
+                    id = it.id,
+                    productId = it.productId,
+                    expiryYear = it.expiryYear,
+                    expiryMonth = it.expiryMonth,
+                    quantity = it.quantity,
+                    storageTag = it.storageTag,
+                    notes = it.notes,
+                    status = it.status,
+                    createdAt = it.createdAt,
+                    archivedAt = it.archivedAt
+                )
+            }
+        )
+        val encoded = json.encodeToString(payload)
+        settingsStore.setLastBackupAt(nowIso)
+        return encoded
+    }
+
+    suspend fun importFromJson(rawJson: String, mode: ImportMode): ImportSummary {
+        val payload = json.decodeFromString<BackupPayload>(rawJson)
+        require(payload.schemaVersion == 1) { "Unsupported backup schema version: ${payload.schemaVersion}" }
+        payload.items.forEach { item ->
+            require(item.expiryMonth in 1..12) { "Invalid expiry month ${item.expiryMonth} in backup." }
+            require(item.quantity >= 1) { "Invalid quantity ${item.quantity} in backup." }
+        }
+
+        val productDao = database.productDao()
+        val inventoryDao = database.inventoryDao()
+
+        return database.withTransaction {
+            if (mode == ImportMode.REPLACE) {
+                inventoryDao.clearAll()
+                productDao.clearAll()
+                val validProducts = payload.products.map {
+                    ProductEntity(
+                        id = it.id,
+                        displayName = ProductNameNormalizer.cleanDisplay(it.displayName),
+                        normalizedName = ProductNameNormalizer.normalize(it.normalizedName.ifBlank { it.displayName }),
+                        usageCount = it.usageCount.coerceAtLeast(1),
+                        defaultStorage = it.defaultStorage?.takeIf { s -> s.isNotBlank() },
+                        lastUsedAt = it.lastUsedAt
+                    )
+                }.distinctBy { it.normalizedName }
+
+                val productIds = validProducts.map { it.id }.toSet()
+                productDao.upsertAll(validProducts)
+
+                val validItems = payload.items
+                    .filter { it.productId in productIds }
+                    .map {
+                        InventoryItemEntity(
+                            id = it.id,
+                            productId = it.productId,
+                            expiryYear = it.expiryYear,
+                            expiryMonth = it.expiryMonth,
+                            quantity = it.quantity.coerceAtLeast(1),
+                            storageTag = it.storageTag?.takeIf { s -> s.isNotBlank() },
+                            notes = it.notes,
+                            status = if (it.status == InventoryItemEntity.STATUS_CONSUMED) {
+                                InventoryItemEntity.STATUS_CONSUMED
+                            } else {
+                                InventoryItemEntity.STATUS_ACTIVE
+                            },
+                            createdAt = it.createdAt,
+                            archivedAt = it.archivedAt
+                        )
+                    }
+                inventoryDao.upsertAll(validItems)
+
+                val s = payload.settings
+                settingsStore.applyImported(
+                    expiryInputMode = s.expiryInputMode,
+                    headerLayoutMode = s.headerLayoutMode,
+                    weeklyDigestEnabled = s.weeklyDigestEnabled,
+                    weeklyDigestDay = s.weeklyDigestDay,
+                    weeklyDigestHour = s.weeklyDigestHour,
+                    weeklyDigestMinute = s.weeklyDigestMinute,
+                    sameMonthEscalationEnabled = s.sameMonthEscalationEnabled,
+                    escalationDay = s.escalationDay
+                )
+                ImportSummary(validProducts.size, validItems.size)
+            } else {
+                // MERGE: map incoming product IDs to existing normalized products where possible
+                val idRemap = mutableMapOf<String, String>()
+                var addedProducts = 0
+                for (incoming in payload.products) {
+                    val norm = ProductNameNormalizer.normalize(incoming.normalizedName.ifBlank { incoming.displayName })
+                    val existing = productDao.findByNormalized(norm)
+                    if (existing != null) {
+                        idRemap[incoming.id] = existing.id
+                        if (incoming.usageCount > existing.usageCount) {
+                            productDao.update(existing.copy(usageCount = incoming.usageCount))
+                        }
+                    } else {
+                        val entity = ProductEntity(
+                            id = incoming.id,
+                            displayName = ProductNameNormalizer.cleanDisplay(incoming.displayName),
+                            normalizedName = norm,
+                            usageCount = incoming.usageCount.coerceAtLeast(1),
+                            defaultStorage = incoming.defaultStorage?.takeIf { s -> s.isNotBlank() },
+                            lastUsedAt = incoming.lastUsedAt
+                        )
+                        productDao.upsert(entity)
+                        idRemap[incoming.id] = entity.id
+                        addedProducts++
+                    }
+                }
+
+                var addedItems = 0
+                for (incoming in payload.items) {
+                    val mappedProductId = idRemap[incoming.productId] ?: continue
+                    if (inventoryDao.findById(incoming.id) != null) continue
+                    inventoryDao.upsert(
+                        InventoryItemEntity(
+                            id = incoming.id,
+                            productId = mappedProductId,
+                            expiryYear = incoming.expiryYear,
+                            expiryMonth = incoming.expiryMonth,
+                            quantity = incoming.quantity.coerceAtLeast(1),
+                            storageTag = incoming.storageTag?.takeIf { s -> s.isNotBlank() },
+                            notes = incoming.notes,
+                            status = if (incoming.status == InventoryItemEntity.STATUS_CONSUMED) {
+                                InventoryItemEntity.STATUS_CONSUMED
+                            } else {
+                                InventoryItemEntity.STATUS_ACTIVE
+                            },
+                            createdAt = incoming.createdAt,
+                            archivedAt = incoming.archivedAt
+                        )
+                    )
+                    addedItems++
+                }
+                ImportSummary(addedProducts, addedItems)
+            }
+        }
+    }
+}

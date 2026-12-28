@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">EatSoon</string>
+    <string name="notif_channel_name">Expiry Reminders</string>
+    <string name="notif_channel_desc">Weekly digest and same-month escalation alerts for pantry items</string>
+</resources>

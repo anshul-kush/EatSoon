@@ -1,0 +1,579 @@
+package com.eatsoon.app.ui.entry
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CenterFocusWeak
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.eatsoon.app.data.local.ProductEntity
+import com.eatsoon.app.data.preferences.ExpiryInputMode
+import com.eatsoon.app.domain.expiry.ExpiryCalculator
+import com.eatsoon.app.ui.EntrySheetState
+import com.eatsoon.app.ui.components.CupertinoMonthYearPicker
+import com.eatsoon.app.ui.theme.EatSoonTheme
+import com.eatsoon.app.ui.theme.iosPressable
+import java.time.YearMonth
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EntrySheet(
+    state: EntrySheetState,
+    expiryInputMode: ExpiryInputMode,
+    onDismiss: () -> Unit,
+    onNameChange: (String) -> Unit,
+    onSelectSuggestion: (ProductEntity) -> Unit,
+    onMmYyChange: (String) -> Unit,
+    onPickerChange: (year: Int, month: Int) -> Unit,
+    onToggleExpiryMode: () -> Unit,
+    onOpenScanner: () -> Unit,
+    onStorageChange: (String) -> Unit,
+    onQtyDecrement: () -> Unit,
+    onQtyIncrement: () -> Unit,
+    onNotesChange: (String) -> Unit,
+    onSave: (addAnother: Boolean) -> Unit,
+    onConsumeAll: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val palette = EatSoonTheme.palette
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val currentYear = YearMonth.now().year
+    val years = remember(currentYear) { ((currentYear - 1)..(currentYear + 10)).toList() }
+
+    val parsedDate = if (expiryInputMode == ExpiryInputMode.KEYBOARD) {
+        ExpiryCalculator.parseMMYY(state.mmYyText)
+    } else {
+        state.pickerYear to state.pickerMonth
+    }
+    val isPastDate = parsedDate != null && ExpiryCalculator.deltaMonths(parsedDate.first, parsedDate.second) < 0
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.background,
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .size(width = 36.dp, height = 5.dp)
+                    .clip(CircleShape)
+                    .background(palette.pillStrong)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            // iOS sheet header: Cancel / Title / Bold Save
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Cancel",
+                    fontSize = 16.sp,
+                    color = palette.blue,
+                    modifier = Modifier.iosPressable { onDismiss() }
+                )
+                Text(
+                    text = if (state.editId == null) "Add Item" else "Edit Item",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = "Save",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.blue,
+                    modifier = Modifier.iosPressable { onSave(false) }
+                )
+            }
+            HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                if (state.savedFlash != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.greenBg)
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = state.savedFlash,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.greenText
+                        )
+                    }
+                }
+
+                // Product Name + Normalized Autocomplete
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "PRODUCT",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.5.sp,
+                        color = palette.textSecondary,
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(palette.card)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            if (state.name.isEmpty()) {
+                                Text(
+                                    text = "e.g. Soybeans, Oats, Whole Milk",
+                                    fontSize = 16.sp,
+                                    color = palette.textTertiary
+                                )
+                            }
+                            BasicTextField(
+                                value = state.name,
+                                onValueChange = onNameChange,
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Words
+                                ),
+                                textStyle = TextStyle(color = palette.textPrimary, fontSize = 16.sp),
+                                cursorBrush = SolidColor(palette.blue),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (state.suggestions.isNotEmpty()) {
+                            state.suggestions.forEach { product ->
+                                HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSelectSuggestion(product) }
+                                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = product.displayName,
+                                        fontSize = 15.sp,
+                                        color = palette.textPrimary
+                                    )
+                                    Text(
+                                        text = "Added ${product.usageCount}×",
+                                        fontSize = 12.sp,
+                                        color = palette.textSecondary,
+                                        style = TextStyle(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Dual-Mode Expiry Date Input + Camera OCR Button
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "EXPIRY DATE",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.5.sp,
+                            color = palette.textSecondary
+                        )
+                        Text(
+                            text = "Stored as YYYY-MM",
+                            fontSize = 12.sp,
+                            color = palette.textTertiary
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(palette.card)
+                    ) {
+                        if (expiryInputMode == ExpiryInputMode.KEYBOARD) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val tfv = TextFieldValue(
+                                    text = state.mmYyText,
+                                    selection = TextRange(state.mmYyText.length)
+                                )
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (state.mmYyText.isEmpty()) {
+                                        Text(
+                                            text = "MM/YY (e.g. 0227)",
+                                            fontSize = 16.sp,
+                                            color = palette.textTertiary
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = tfv,
+                                        onValueChange = { onMmYyChange(it.text) },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        textStyle = TextStyle(
+                                            color = palette.textPrimary,
+                                            fontSize = 17.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        cursorBrush = SolidColor(palette.blue),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                DateInlineActions(
+                                    isKeyboardMode = true,
+                                    onScan = onOpenScanner,
+                                    onToggleMode = onToggleExpiryMode
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = ExpiryCalculator.formatFullMonthShortYear(
+                                        state.pickerYear,
+                                        state.pickerMonth
+                                    ),
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.blue,
+                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                )
+                                DateInlineActions(
+                                    isKeyboardMode = false,
+                                    onScan = onOpenScanner,
+                                    onToggleMode = onToggleExpiryMode
+                                )
+                            }
+                            CupertinoMonthYearPicker(
+                                selectedMonth = state.pickerMonth,
+                                selectedYear = state.pickerYear,
+                                years = years,
+                                onSelectionChanged = onPickerChange,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
+
+                        if (state.mmYyError != null) {
+                            Text(
+                                text = state.mmYyError,
+                                fontSize = 12.sp,
+                                color = palette.red,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                            )
+                        } else if (isPastDate) {
+                            Text(
+                                text = "This date is in the past — will appear under Expired.",
+                                fontSize = 12.sp,
+                                color = palette.orangeText,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Storage tag & Quantity stepper
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.card)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(text = "Storage", fontSize = 15.sp, color = palette.textPrimary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("None", "Fridge", "Pantry", "Freezer").forEach { tag ->
+                                val active = state.storageTag == tag
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (active) palette.blue else palette.pill)
+                                        .iosPressable { onStorageChange(tag) }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = tag,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (active) Color.White else palette.textSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = palette.divider,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(text = "Quantity", fontSize = 15.sp, color = palette.textPrimary)
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(palette.pill)
+                                .padding(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.card)
+                                    .iosPressable(enabled = state.quantity > 1) { onQtyDecrement() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Remove,
+                                    contentDescription = "Decrease quantity",
+                                    tint = if (state.quantity > 1) palette.textPrimary else palette.textTertiary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Text(
+                                text = state.quantity.toString(),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.textPrimary,
+                                textAlign = TextAlign.Center,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                modifier = Modifier.width(22.dp)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.card)
+                                    .iosPressable { onQtyIncrement() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Increase quantity",
+                                    tint = palette.textPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Optional Notes
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.card)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    if (state.notes.isEmpty()) {
+                        Text(
+                            text = "Optional note (e.g. Opened, brand)",
+                            fontSize = 15.sp,
+                            color = palette.textTertiary
+                        )
+                    }
+                    BasicTextField(
+                        value = state.notes,
+                        onValueChange = onNotesChange,
+                        singleLine = true,
+                        textStyle = TextStyle(color = palette.textPrimary, fontSize = 15.sp),
+                        cursorBrush = SolidColor(palette.blue),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Bottom Primary / Secondary Action
+                if (state.editId == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(palette.blueBg)
+                            .iosPressable { onSave(true) }
+                            .padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Save & Add Another",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.blue
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(palette.greenBg)
+                                .iosPressable { onConsumeAll() }
+                                .padding(vertical = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Consume All & Archive",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.greenText
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(palette.redBg)
+                                .iosPressable { onDelete() }
+                                .padding(vertical = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Delete Item",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = palette.red
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DateInlineActions(
+    isKeyboardMode: Boolean,
+    onScan: () -> Unit,
+    onToggleMode: () -> Unit
+) {
+    val palette = EatSoonTheme.palette
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.pill)
+                .iosPressable { onScan() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CenterFocusWeak,
+                contentDescription = "Scan expiry date",
+                tint = palette.blue,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.blueBg)
+                .iosPressable { onToggleMode() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isKeyboardMode) Icons.Rounded.CalendarMonth else Icons.Rounded.Keyboard,
+                contentDescription = "Switch expiry input mode",
+                tint = palette.blue,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
