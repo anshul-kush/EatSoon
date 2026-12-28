@@ -245,7 +245,7 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
                     onRemoveStorageSection = viewModel::removeStorageSection,
                     onResetStorageSections = viewModel::resetStorageSections,
                     onExportBackup = {
-                        exportLauncher.launch("eatsoon_backup_${LocalDate.now()}.json")
+                        exportLauncher.launch("pantryping_backup_${LocalDate.now()}.json")
                     },
                     onImportBackup = {
                         importLauncher.launch(arrayOf("application/json", "text/plain"))

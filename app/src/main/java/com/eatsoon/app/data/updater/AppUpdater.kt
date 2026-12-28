@@ -69,7 +69,7 @@ class AppUpdater(private val context: Context) {
 
                 UpdateInfo(
                     tagName = release.tagName,
-                    title = release.name.ifBlank { "EatSoon ${release.tagName}" },
+                    title = release.name.ifBlank { "PantryPing ${release.tagName}" },
                     releaseNotes = release.body,
                     releaseUrl = release.htmlUrl,
                     apkName = apkAsset.name,
@@ -168,7 +168,7 @@ class AppUpdater(private val context: Context) {
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 setRequestProperty("Accept", accept)
-                setRequestProperty("User-Agent", "EatSoon-Android/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "PantryPing-Android/${BuildConfig.VERSION_NAME}")
             }
             val code = conn.responseCode
             if (code in 300..399) {

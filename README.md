@@ -1,4 +1,4 @@
-# EatSoon
+# PantryPing
 
 An offline-first, Apple/iPhone-styled kitchen inventory and expiry reminder app built natively for Android.
 

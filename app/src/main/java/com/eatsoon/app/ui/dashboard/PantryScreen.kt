@@ -155,7 +155,7 @@ fun PantryScreen(
                 verticalAlignment = Alignment.Bottom
             ) {
                 Text(
-                    text = "EatSoon",
+                    text = "PantryPing",
                     fontSize = 34.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.6).sp,

@@ -431,7 +431,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         CircularProgressIndicator(color = palette.blue, modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                        Text("Looking for the latest EatSoon release.", color = palette.textSecondary, fontSize = 14.sp)
+                        Text("Looking for the latest PantryPing release.", color = palette.textSecondary, fontSize = 14.sp)
                     }
                 },
                 confirmButton = {
@@ -444,7 +444,7 @@ fun SettingsScreen(
                 onDismissRequest = onDismissUpdateDialog,
                 containerColor = palette.card,
                 title = { Text("You're up to date", color = palette.textPrimary) },
-                text = { Text("EatSoon v${u.currentVersion} is the latest release on GitHub.", color = palette.textSecondary, fontSize = 14.sp) },
+                text = { Text("PantryPing v${u.currentVersion} is the latest release on GitHub.", color = palette.textSecondary, fontSize = 14.sp) },
                 confirmButton = {
                     TextButton(onClick = onDismissUpdateDialog) { Text("OK", color = palette.blue) }
                 }
@@ -517,7 +517,7 @@ fun SettingsScreen(
                 text = {
                     Text(
                         if (u.needsPermission) {
-                            "Allow EatSoon to install unknown apps in Android settings, then tap Install to upgrade while keeping all your data."
+                            "Allow PantryPing to install unknown apps in Android settings, then tap Install to upgrade while keeping all your data."
                         } else {
                             "Tap Install to launch the Android updater. Your existing pantry data and keys will be preserved."
                         },
