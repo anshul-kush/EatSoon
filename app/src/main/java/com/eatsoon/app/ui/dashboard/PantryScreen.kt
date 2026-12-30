@@ -59,9 +59,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import com.eatsoon.app.data.local.InventoryItemWithProduct
+import com.eatsoon.app.data.local.PriceEntryWithProduct
 import com.eatsoon.app.data.preferences.HeaderLayoutMode
 import com.eatsoon.app.domain.expiry.ExpiryBucket
 import com.eatsoon.app.domain.expiry.ExpiryCalculator
+import com.eatsoon.app.domain.price.FeedbackTone
+import com.eatsoon.app.domain.price.PriceAnalytics
+import com.eatsoon.app.domain.price.TrendChip
+import com.eatsoon.app.ui.components.HelpHint
+import com.eatsoon.app.ui.components.iosPressableWithHelp
 import com.eatsoon.app.ui.theme.EatSoonTheme
 import com.eatsoon.app.ui.theme.iosPressable
 import java.time.LocalDate
@@ -87,6 +93,7 @@ private fun bucketEmptyCopy(bucket: ExpiryBucket): String = when (bucket) {
 @Composable
 fun PantryScreen(
     items: List<InventoryItemWithProduct>,
+    priceEntries: List<PriceEntryWithProduct>,
     selectedBucket: ExpiryBucket,
     storageFilter: String,
     storageSections: List<String>,
@@ -95,6 +102,7 @@ fun PantryScreen(
     onSelectStorageFilter: (String) -> Unit,
     onConsumeOne: (InventoryItemWithProduct) -> Unit,
     onEditItem: (InventoryItemWithProduct) -> Unit,
+    onShowHelp: (HelpHint) -> Unit,
     contentPadding: PaddingValues
 ) {
     val palette = EatSoonTheme.palette
@@ -105,6 +113,11 @@ fun PantryScreen(
     }
     var searchQuery by remember { mutableStateOf("") }
     var pendingSwipeConsume by remember { mutableStateOf<InventoryItemWithProduct?>(null) }
+
+    val entriesByProduct = remember(priceEntries) { priceEntries.groupBy { it.productId } }
+    val entryByItemId = remember(priceEntries) {
+        priceEntries.filter { it.inventoryItemId != null }.associateBy { it.inventoryItemId!! }
+    }
 
     val counts = remember(items, today) {
         val map = mutableMapOf(
@@ -130,9 +143,11 @@ fun PantryScreen(
             }
             val matchesStorage = storageFilter == "All" ||
                 (item.storageTag?.equals(storageFilter, ignoreCase = true) == true)
+            val storeHit = entryByItemId[item.id]?.storeName?.lowercase()?.contains(trimmed) == true
             val matchesSearch = trimmed.isEmpty() ||
                 item.displayName.lowercase().contains(trimmed) ||
                 item.itemKey.lowercase().contains(trimmed) ||
+                storeHit ||
                 item.notes.lowercase().contains(trimmed)
             matchesBucket && matchesStorage && matchesSearch
         }
@@ -185,6 +200,7 @@ fun PantryScreen(
                 SummaryGrid(
                     counts = counts,
                     selectedBucket = selectedBucket,
+                    onShowHelp = onShowHelp,
                     onSelectBucket = {
                         searchQuery = ""
                         onSelectBucket(it)
@@ -194,6 +210,7 @@ fun PantryScreen(
                 SegmentedBucketBar(
                     counts = counts,
                     selectedBucket = selectedBucket,
+                    onShowHelp = onShowHelp,
                     onSelectBucket = {
                         searchQuery = ""
                         onSelectBucket(it)
@@ -413,13 +430,23 @@ fun PantryScreen(
                 ) {
                     filtered.forEachIndexed { index, item ->
                         val itemBucket = ExpiryCalculator.classify(item.expiryYear, item.expiryMonth, item.expiryDay, today)
+                        val linkedEntry = entryByItemId[item.id]
+                        val trend = if (item.price != null && item.price > 0.0) {
+                            PriceAnalytics.computeItemTrendChip(item.id, entriesByProduct[item.productId].orEmpty())
+                        } else null
                         SwipeablePantryRow(
                             item = item,
                             bucket = itemBucket,
+                            packSizeLabel = if (linkedEntry?.packSize != null && linkedEntry.packUnit != null) {
+                                "${PriceAnalytics.formatSize(linkedEntry.packSize)}${linkedEntry.packUnit}"
+                            } else null,
+                            storeName = linkedEntry?.storeName,
+                            trendChip = trend,
                             showDivider = index < filtered.lastIndex,
                             onConsumeOne = { onConsumeOne(item) },
                             onSwipeConsumeRequest = { pendingSwipeConsume = item },
-                            onEdit = { onEditItem(item) }
+                            onEdit = { onEditItem(item) },
+                            onShowHelp = onShowHelp
                         )
                     }
                 }
@@ -466,10 +493,18 @@ fun PantryScreen(
     }
 }
 
+private fun bucketHelpText(bucket: ExpiryBucket): String = when (bucket) {
+    ExpiryBucket.EXPIRED -> "Items past their expiry date. Review and mark consumed or discard."
+    ExpiryBucket.THIS_MONTH -> "Items expiring this month or within the next 14 days (matches your daily 8 AM alert)."
+    ExpiryBucket.NEXT_MONTH -> "Items expiring next calendar month (matches your weekly Sunday digest)."
+    ExpiryBucket.SAFE -> "Items expiring 2+ months from now — no action needed yet."
+}
+
 @Composable
 private fun SummaryGrid(
     counts: Map<ExpiryBucket, Int>,
     selectedBucket: ExpiryBucket,
+    onShowHelp: (HelpHint) -> Unit,
     onSelectBucket: (ExpiryBucket) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -478,6 +513,7 @@ private fun SummaryGrid(
                 bucket = ExpiryBucket.EXPIRED,
                 count = counts[ExpiryBucket.EXPIRED] ?: 0,
                 selected = selectedBucket == ExpiryBucket.EXPIRED,
+                onShowHelp = onShowHelp,
                 onClick = { onSelectBucket(ExpiryBucket.EXPIRED) },
                 modifier = Modifier.weight(1f)
             )
@@ -485,6 +521,7 @@ private fun SummaryGrid(
                 bucket = ExpiryBucket.THIS_MONTH,
                 count = counts[ExpiryBucket.THIS_MONTH] ?: 0,
                 selected = selectedBucket == ExpiryBucket.THIS_MONTH,
+                onShowHelp = onShowHelp,
                 onClick = { onSelectBucket(ExpiryBucket.THIS_MONTH) },
                 modifier = Modifier.weight(1f)
             )
@@ -494,6 +531,7 @@ private fun SummaryGrid(
                 bucket = ExpiryBucket.NEXT_MONTH,
                 count = counts[ExpiryBucket.NEXT_MONTH] ?: 0,
                 selected = selectedBucket == ExpiryBucket.NEXT_MONTH,
+                onShowHelp = onShowHelp,
                 onClick = { onSelectBucket(ExpiryBucket.NEXT_MONTH) },
                 modifier = Modifier.weight(1f)
             )
@@ -501,6 +539,7 @@ private fun SummaryGrid(
                 bucket = ExpiryBucket.SAFE,
                 count = counts[ExpiryBucket.SAFE] ?: 0,
                 selected = selectedBucket == ExpiryBucket.SAFE,
+                onShowHelp = onShowHelp,
                 onClick = { onSelectBucket(ExpiryBucket.SAFE) },
                 modifier = Modifier.weight(1f)
             )
@@ -513,6 +552,7 @@ private fun SummaryTile(
     bucket: ExpiryBucket,
     count: Int,
     selected: Boolean,
+    onShowHelp: (HelpHint) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -527,7 +567,12 @@ private fun SummaryTile(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .background(bgColor)
-            .iosPressable(onClick = onClick)
+            .iosPressableWithHelp(
+                helpTitle = bucket.label,
+                helpMessage = bucketHelpText(bucket),
+                onShowHelp = onShowHelp,
+                onClick = onClick
+            )
             .padding(13.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -573,6 +618,7 @@ private fun SummaryTile(
 private fun SegmentedBucketBar(
     counts: Map<ExpiryBucket, Int>,
     selectedBucket: ExpiryBucket,
+    onShowHelp: (HelpHint) -> Unit,
     onSelectBucket: (ExpiryBucket) -> Unit
 ) {
     val palette = EatSoonTheme.palette
@@ -592,7 +638,11 @@ private fun SegmentedBucketBar(
                     .then(if (selected) Modifier.shadow(2.dp, RoundedCornerShape(9.dp)) else Modifier)
                     .clip(RoundedCornerShape(9.dp))
                     .background(if (selected) palette.segActive else Color.Transparent)
-                    .iosPressable { onSelectBucket(bucket) }
+                    .iosPressableWithHelp(
+                        helpTitle = bucket.label,
+                        helpMessage = bucketHelpText(bucket),
+                        onShowHelp = onShowHelp
+                    ) { onSelectBucket(bucket) }
                     .padding(vertical = 7.dp, horizontal = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -632,10 +682,14 @@ private fun SegmentedBucketBar(
 private fun SwipeablePantryRow(
     item: InventoryItemWithProduct,
     bucket: ExpiryBucket,
+    packSizeLabel: String?,
+    storeName: String?,
+    trendChip: TrendChip?,
     showDivider: Boolean,
     onConsumeOne: () -> Unit,
     onSwipeConsumeRequest: () -> Unit,
-    onEdit: () -> Unit
+    onEdit: () -> Unit,
+    onShowHelp: (HelpHint) -> Unit
 ) {
     val palette = EatSoonTheme.palette
     val haptics = LocalHapticFeedback.current
@@ -703,7 +757,12 @@ private fun SwipeablePantryRow(
                     Box(
                         modifier = Modifier
                             .size(34.dp)
-                            .iosPressable(scaleDown = 0.88f) {
+                            .iosPressableWithHelp(
+                                scaleDown = 0.88f,
+                                helpTitle = "Quick Consume",
+                                helpMessage = "Instantly marks 1 pack of ${item.displayName} as consumed (with a 5s Undo pill).",
+                                onShowHelp = onShowHelp
+                            ) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onConsumeOne()
                             },
@@ -761,6 +820,31 @@ private fun SwipeablePantryRow(
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
+                            trendChip?.let { chip ->
+                                val bg = when (chip.tone) {
+                                    FeedbackTone.RED -> palette.redBg
+                                    FeedbackTone.ORANGE -> palette.orangeBg
+                                    FeedbackTone.GREEN -> palette.greenBg
+                                    FeedbackTone.NEUTRAL -> palette.pill
+                                }
+                                val fg = when (chip.tone) {
+                                    FeedbackTone.RED -> palette.red
+                                    FeedbackTone.ORANGE -> palette.orangeText
+                                    FeedbackTone.GREEN -> palette.greenText
+                                    FeedbackTone.NEUTRAL -> palette.textSecondary
+                                }
+                                Text(
+                                    text = chip.label,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = fg,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(bg)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                         val meta = buildString {
                             append("#")
@@ -770,6 +854,14 @@ private fun SwipeablePantryRow(
                             if (item.price != null) {
                                 append(" · ")
                                 append(ExpiryCalculator.formatPrice(item.price))
+                            }
+                            if (!packSizeLabel.isNullOrBlank()) {
+                                append(" · ")
+                                append(packSizeLabel)
+                            }
+                            if (!storeName.isNullOrBlank()) {
+                                append(" · ")
+                                append(storeName)
                             }
                             if (item.notes.isNotBlank()) {
                                 append(" · ")

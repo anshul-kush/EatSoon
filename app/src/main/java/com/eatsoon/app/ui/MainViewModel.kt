@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.eatsoon.app.EatSoonApp
 import com.eatsoon.app.data.backup.ImportMode
 import com.eatsoon.app.data.local.InventoryItemWithProduct
+import com.eatsoon.app.data.local.PriceEntryWithProduct
 import com.eatsoon.app.data.local.ProductEntity
 import com.eatsoon.app.data.preferences.ExpiryInputMode
 import com.eatsoon.app.data.preferences.HeaderLayoutMode
@@ -15,7 +16,12 @@ import com.eatsoon.app.data.repository.UndoAction
 import com.eatsoon.app.data.updater.UpdateInfo
 import com.eatsoon.app.domain.expiry.ExpiryBucket
 import com.eatsoon.app.domain.expiry.ExpiryCalculator
+import com.eatsoon.app.domain.price.PriceAnalytics
+import com.eatsoon.app.domain.price.PriceMode
+import com.eatsoon.app.domain.price.PriceMoverSort
+import com.eatsoon.app.domain.price.PricePeriod
 import com.eatsoon.app.notifications.ScheduleManager
+import com.eatsoon.app.ui.components.HelpHint
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +33,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
-enum class MainNavDestination { PANTRY, HISTORY, SETTINGS }
+enum class MainNavDestination { PANTRY, PRICES, HISTORY, SETTINGS }
 
 enum class DateEntryKind { EXPIRY, MFG_PLUS_LIFE }
 
@@ -53,6 +59,14 @@ data class EntrySheetState(
     val storageTag: String = "Pantry",
     val priceText: String = "",
     val priceError: String? = null,
+    val priceMode: PriceMode = PriceMode.PER_PACK,
+    val packSizeText: String = "",
+    val packUnit: String = "kg",
+    val storeName: String = "",
+    val purchasedDateText: String = ExpiryCalculator.formatDDMMYY(
+        LocalDate.now().year, LocalDate.now().monthValue, LocalDate.now().dayOfMonth
+    ),
+    val purchasedDateError: String? = null,
     val quantity: Int = 1,
     val notes: String = "",
     val savedFlash: String? = null,
@@ -85,11 +99,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val products: StateFlow<List<ProductEntity>> =
         repository.productsFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val priceEntries: StateFlow<List<PriceEntryWithProduct>> =
+        repository.priceEntriesFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val knownStores: StateFlow<List<String>> =
+        repository.storesFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val settings: StateFlow<UserSettings> =
         settingsStore.settingsFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserSettings())
 
     private val _currentNav = MutableStateFlow(MainNavDestination.PANTRY)
     val currentNav: StateFlow<MainNavDestination> = _currentNav.asStateFlow()
+
+    private val _pricePeriod = MutableStateFlow(PricePeriod.SIX_MONTHS)
+    val pricePeriod: StateFlow<PricePeriod> = _pricePeriod.asStateFlow()
+
+    private val _priceSort = MutableStateFlow(PriceMoverSort.RISING)
+    val priceSort: StateFlow<PriceMoverSort> = _priceSort.asStateFlow()
+
+    private val _helpHint = MutableStateFlow<HelpHint?>(null)
+    val helpHint: StateFlow<HelpHint?> = _helpHint.asStateFlow()
+
+    private var helpTimerJob: Job? = null
 
     private val _selectedBucket = MutableStateFlow(ExpiryBucket.THIS_MONTH)
     val selectedBucket: StateFlow<ExpiryBucket> = _selectedBucket.asStateFlow()
@@ -143,6 +174,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _currentNav.value = dest
     }
 
+    fun selectPricePeriod(period: PricePeriod) {
+        _pricePeriod.value = period
+    }
+
+    fun selectPriceSort(sort: PriceMoverSort) {
+        _priceSort.value = sort
+    }
+
+    fun showHelp(hint: HelpHint) {
+        _helpHint.value = hint
+        helpTimerJob?.cancel()
+        helpTimerJob = viewModelScope.launch {
+            delay(4_500L)
+            _helpHint.value = null
+        }
+    }
+
+    fun dismissHelp() {
+        helpTimerJob?.cancel()
+        _helpHint.value = null
+    }
+
     fun selectBucket(bucket: ExpiryBucket) {
         _selectedBucket.value = bucket
     }
@@ -159,13 +212,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openAddSheet(prefillName: String = "", prefillStorage: String? = null) {
-        val defaultDate = LocalDate.now().plusMonths(1)
+        val today = LocalDate.now()
+        val defaultDate = today.plusMonths(1)
         val available = settings.value.storageSections
         val candidateStorage = prefillStorage ?: _entrySheet.value.storageTag
         val keepStorage = if (available.any { it.equals(candidateStorage, ignoreCase = true) }) {
             available.first { it.equals(candidateStorage, ignoreCase = true) }
         } else {
             "None"
+        }
+        val matchedProduct = if (prefillName.isNotBlank()) {
+            products.value.find { it.displayName.equals(prefillName.trim(), ignoreCase = true) }
+        } else {
+            null
         }
         _entrySheet.value = EntrySheetState(
             isOpen = true,
@@ -179,6 +238,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             storageTag = keepStorage,
             priceText = "",
             priceError = null,
+            priceMode = PriceMode.PER_PACK,
+            packSizeText = matchedProduct?.defaultPackSize?.let { PriceAnalytics.formatSize(it) } ?: "",
+            packUnit = matchedProduct?.defaultUnit ?: "kg",
+            storeName = "",
+            purchasedDateText = ExpiryCalculator.formatDDMMYY(today.year, today.monthValue, today.dayOfMonth),
+            purchasedDateError = null,
             quantity = 1,
             notes = ""
         )
@@ -188,6 +253,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openEditSheet(item: InventoryItemWithProduct) {
+        val today = LocalDate.now()
+        val fallbackPurchased = ExpiryCalculator.formatDDMMYY(today.year, today.monthValue, today.dayOfMonth)
         _entrySheet.value = EntrySheetState(
             isOpen = true,
             editId = item.id,
@@ -203,9 +270,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (p % 1.0 == 0.0) p.toLong().toString() else "%.2f".format(java.util.Locale.US, p)
             } ?: "",
             priceError = null,
+            priceMode = PriceMode.PER_PACK,
+            packSizeText = "",
+            packUnit = "kg",
+            storeName = "",
+            purchasedDateText = fallbackPurchased,
+            purchasedDateError = null,
             quantity = item.quantity,
             notes = item.notes
         )
+        viewModelScope.launch {
+            val pe = repository.getPriceEntryForItem(item.id)
+            if (pe != null && _entrySheet.value.editId == item.id) {
+                val pDate = runCatching { LocalDate.parse(pe.purchasedAt.take(10)) }.getOrNull()
+                _entrySheet.value = _entrySheet.value.copy(
+                    packSizeText = pe.packSize?.let { PriceAnalytics.formatSize(it) } ?: "",
+                    packUnit = pe.packUnit ?: _entrySheet.value.packUnit,
+                    storeName = pe.storeName ?: "",
+                    purchasedDateText = pDate?.let {
+                        ExpiryCalculator.formatDDMMYY(it.year, it.monthValue, it.dayOfMonth)
+                    } ?: fallbackPurchased
+                )
+            }
+        }
     }
 
     fun closeEntrySheet() {
@@ -260,10 +347,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun applySuggestion(product: ProductEntity) {
         searchJob?.cancel()
-        _entrySheet.value = _entrySheet.value.copy(
+        val sh = _entrySheet.value
+        _entrySheet.value = sh.copy(
             name = product.displayName,
             nameError = null,
-            storageTag = product.defaultStorage ?: _entrySheet.value.storageTag,
+            storageTag = product.defaultStorage ?: sh.storageTag,
+            packSizeText = if (sh.packSizeText.isBlank()) {
+                product.defaultPackSize?.let { PriceAnalytics.formatSize(it) } ?: ""
+            } else sh.packSizeText,
+            packUnit = if (sh.packSizeText.isBlank() && product.defaultUnit != null) {
+                product.defaultUnit
+            } else sh.packUnit,
             suggestions = emptyList()
         )
         refreshSuggestedKey(product.displayName)
@@ -460,27 +554,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateEntryPrice(raw: String) {
-        // Keep only digits and a single decimal point (up to 2 decimal places)
-        val filtered = buildString {
-            var seenDot = false
-            var decimals = 0
-            for (ch in raw) {
-                if (ch.isDigit()) {
-                    if (seenDot) {
-                        if (decimals < 2) {
-                            append(ch)
-                            decimals++
-                        }
-                    } else if (length < 8) {
-                        append(ch)
-                    }
-                } else if (ch == '.' && !seenDot) {
-                    seenDot = true
-                    append(if (isEmpty()) "0." else ".")
-                }
-            }
-        }
+        val filtered = PriceAnalytics.sanitizeDecimal(raw, maxDecimals = 2, maxIntDigits = 8)
         _entrySheet.value = _entrySheet.value.copy(priceText = filtered, priceError = null)
+    }
+
+    fun updatePriceMode(mode: PriceMode) {
+        _entrySheet.value = _entrySheet.value.copy(priceMode = mode)
+    }
+
+    fun updatePackSize(raw: String) {
+        val filtered = PriceAnalytics.sanitizeDecimal(raw, maxDecimals = 2, maxIntDigits = 6)
+        _entrySheet.value = _entrySheet.value.copy(packSizeText = filtered, priceError = null)
+    }
+
+    fun updatePackUnit(unit: String) {
+        _entrySheet.value = _entrySheet.value.copy(packUnit = unit)
+    }
+
+    fun updateStoreName(raw: String) {
+        _entrySheet.value = _entrySheet.value.copy(storeName = raw)
+    }
+
+    fun updatePurchasedDate(raw: String) {
+        val masked = ExpiryCalculator.formatDdMmYyInputMask(raw)
+        val parsed = if (masked.length == 8) ExpiryCalculator.parseDDMMYY(masked) else null
+        val err = if (masked.length == 8 && parsed == null) "Enter a valid date (DD/MM/YY)." else null
+        _entrySheet.value = _entrySheet.value.copy(purchasedDateText = masked, purchasedDateError = err)
     }
 
     fun incrementEntryQty() {
@@ -573,7 +672,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val trimmedPrice = sh.priceText.trim()
-        val parsedPrice: Double? = if (trimmedPrice.isEmpty()) {
+        val parsedRawPrice: Double? = if (trimmedPrice.isEmpty()) {
             null
         } else {
             ExpiryCalculator.parsePriceInput(trimmedPrice) ?: run {
@@ -581,8 +680,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
         }
+        val perPackPrice = parsedRawPrice?.takeIf { it > 0.0 }?.let { rawP ->
+            if (sh.priceMode == PriceMode.TOTAL) rawP / sh.quantity.coerceAtLeast(1) else rawP
+        }
 
-        _entrySheet.value = sh.copy(isSaving = true, nameError = null, mmYyError = null, itemKeyError = null, priceError = null)
+        val trimmedPackSize = sh.packSizeText.trim()
+        val parsedPackSize: Double? = if (trimmedPackSize.isEmpty()) {
+            null
+        } else {
+            PriceAnalytics.parsePositiveDecimal(trimmedPackSize) ?: run {
+                _entrySheet.value = sh.copy(priceError = "Pack size must be greater than 0.")
+                return
+            }
+        }
+
+        val purchasedLocalDate = ExpiryCalculator.parseDDMMYY(sh.purchasedDateText) ?: run {
+            _entrySheet.value = sh.copy(purchasedDateError = "Enter valid Purchased date (DD/MM/YY).")
+            return
+        }
+
+        _entrySheet.value = sh.copy(
+            isSaving = true,
+            nameError = null,
+            mmYyError = null,
+            itemKeyError = null,
+            priceError = null,
+            purchasedDateError = null
+        )
         viewModelScope.launch {
             val result = repository.saveItem(
                 editId = sh.editId,
@@ -591,10 +715,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 expiryYear = year,
                 expiryMonth = month,
                 expiryDay = day,
-                price = parsedPrice,
+                price = perPackPrice,
                 quantity = sh.quantity,
                 storageTag = sh.storageTag,
-                notes = sh.notes
+                notes = sh.notes,
+                packSize = parsedPackSize,
+                packUnit = if (parsedPackSize != null) sh.packUnit else null,
+                storeName = sh.storeName,
+                purchasedAtIso = purchasedLocalDate.toString()
             )
             result.onSuccess { assignedKey ->
                 val targetBucket = ExpiryCalculator.classify(year, month, day)
@@ -603,6 +731,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 if (addAnother) {
                     val formatted = ExpiryCalculator.formatDDMMYY(year, month, day)
+                    val priceNote = perPackPrice?.let { " · ${ExpiryCalculator.formatPrice(it)}" } ?: ""
                     _entrySheet.value = sh.copy(
                         editId = null,
                         itemKey = "",
@@ -611,15 +740,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         name = "",
                         nameError = null,
                         isSaving = false,
+                        dateEntryKind = DateEntryKind.EXPIRY,
                         mmYyText = "",
                         mfgMmYyText = "",
                         mmYyError = null,
                         priceText = "",
                         priceError = null,
+                        priceMode = PriceMode.PER_PACK,
+                        packSizeText = "",
+                        purchasedDateError = null,
                         quantity = 1,
                         notes = "",
                         suggestions = emptyList(),
-                        savedFlash = "Saved $name [$assignedKey] ($formatted) — add next"
+                        savedFlash = "Saved $name [$assignedKey] ($formatted$priceNote) — add next"
                     )
                 } else {
                     closeEntrySheet()

@@ -128,3 +128,53 @@ interface InventoryDao {
     @Query("DELETE FROM inventory_items")
     suspend fun clearAll()
 }
+
+@Dao
+interface PriceEntryDao {
+    @Query(
+        """
+        SELECT
+            e.id, e.product_id, p.display_name, p.normalized_name, e.inventory_item_id,
+            e.purchased_at, e.unit_price_paid, e.quantity, e.total_paid,
+            e.pack_size, e.pack_unit, e.normalized_unit_price, e.store_name,
+            e.section_tag, e.notes, e.created_at
+        FROM price_entries e
+        INNER JOIN products p ON p.id = e.product_id
+        ORDER BY e.purchased_at ASC, e.created_at ASC, e.id ASC
+        """
+    )
+    fun observeAllWithProduct(): Flow<List<PriceEntryWithProduct>>
+
+    @Query("SELECT DISTINCT store_name FROM price_entries WHERE store_name IS NOT NULL AND TRIM(store_name) != '' ORDER BY store_name ASC")
+    fun observeDistinctStores(): Flow<List<String>>
+
+    @Query("SELECT * FROM price_entries")
+    suspend fun getAllRaw(): List<PriceEntryEntity>
+
+    @Query("SELECT * FROM price_entries WHERE inventory_item_id = :itemId LIMIT 1")
+    suspend fun findByInventoryItemId(itemId: String): PriceEntryEntity?
+
+    @Query("SELECT * FROM price_entries WHERE product_id = :productId ORDER BY purchased_at ASC, created_at ASC, id ASC")
+    suspend fun getByProductId(productId: String): List<PriceEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: PriceEntryEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entries: List<PriceEntryEntity>)
+
+    @Update
+    suspend fun update(entry: PriceEntryEntity)
+
+    @Query("DELETE FROM price_entries WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM price_entries WHERE inventory_item_id = :itemId")
+    suspend fun deleteByInventoryItemId(itemId: String)
+
+    @Query("UPDATE price_entries SET section_tag = NULL WHERE LOWER(section_tag) = LOWER(:section)")
+    suspend fun clearSectionTag(section: String)
+
+    @Query("DELETE FROM price_entries")
+    suspend fun clearAll()
+}

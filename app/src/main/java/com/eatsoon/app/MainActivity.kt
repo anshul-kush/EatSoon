@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,10 +66,14 @@ import com.eatsoon.app.data.preferences.ThemeMode
 import com.eatsoon.app.notifications.NotificationHelper
 import com.eatsoon.app.ui.MainNavDestination
 import com.eatsoon.app.ui.MainViewModel
+import com.eatsoon.app.ui.components.FloatingHelpCard
 import com.eatsoon.app.ui.components.FloatingUndoPill
+import com.eatsoon.app.ui.components.HelpHint
+import com.eatsoon.app.ui.components.iosPressableWithHelp
 import com.eatsoon.app.ui.dashboard.PantryScreen
 import com.eatsoon.app.ui.entry.EntrySheet
 import com.eatsoon.app.ui.history.HistoryScreen
+import com.eatsoon.app.ui.prices.PricesScreen
 import com.eatsoon.app.ui.scanner.ScannerOverlay
 import com.eatsoon.app.ui.settings.SettingsScreen
 import com.eatsoon.app.ui.theme.EatSoonTheme
@@ -135,8 +140,13 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
     val activeItems by viewModel.activeItems.collectAsStateWithLifecycle()
     val historyItems by viewModel.historyItems.collectAsStateWithLifecycle()
     val products by viewModel.products.collectAsStateWithLifecycle()
+    val priceEntries by viewModel.priceEntries.collectAsStateWithLifecycle()
+    val knownStores by viewModel.knownStores.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val currentNav by viewModel.currentNav.collectAsStateWithLifecycle()
+    val pricePeriod by viewModel.pricePeriod.collectAsStateWithLifecycle()
+    val priceSort by viewModel.priceSort.collectAsStateWithLifecycle()
+    val helpHint by viewModel.helpHint.collectAsStateWithLifecycle()
     val selectedBucket by viewModel.selectedBucket.collectAsStateWithLifecycle()
     val storageFilter by viewModel.storageFilter.collectAsStateWithLifecycle()
     val entrySheet by viewModel.entrySheet.collectAsStateWithLifecycle()
@@ -209,6 +219,7 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
             when (currentNav) {
                 MainNavDestination.PANTRY -> PantryScreen(
                     items = activeItems,
+                    priceEntries = priceEntries,
                     selectedBucket = selectedBucket,
                     storageFilter = storageFilter,
                     storageSections = settings.storageSections,
@@ -217,6 +228,16 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
                     onSelectStorageFilter = viewModel::selectStorageFilter,
                     onConsumeOne = viewModel::consumeOne,
                     onEditItem = viewModel::openEditSheet,
+                    onShowHelp = viewModel::showHelp,
+                    contentPadding = innerPadding
+                )
+                MainNavDestination.PRICES -> PricesScreen(
+                    priceEntries = priceEntries,
+                    period = pricePeriod,
+                    sort = priceSort,
+                    onSelectPeriod = viewModel::selectPricePeriod,
+                    onSelectSort = viewModel::selectPriceSort,
+                    onShowHelp = viewModel::showHelp,
                     contentPadding = innerPadding
                 )
                 MainNavDestination.HISTORY -> HistoryScreen(
@@ -303,7 +324,24 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
             }
         }
 
-        // Translucent iOS-style Bottom Tab Bar + Circular + Add Button
+        // Floating Long-Press Help Popover
+        AnimatedVisibility(
+            visible = helpHint != null,
+            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 84.dp, start = 16.dp, end = 16.dp)
+        ) {
+            helpHint?.let { hint ->
+                Box(modifier = Modifier.iosPressable { viewModel.dismissHelp() }) {
+                    FloatingHelpCard(hint = hint)
+                }
+            }
+        }
+
+        // Translucent iOS-style 4-Tab Bottom Bar (+ Add button visible ONLY on Pantry)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -316,43 +354,69 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(68.dp)
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BottomTabItem(
                     label = "Pantry",
                     icon = Icons.Rounded.Kitchen,
                     selected = currentNav == MainNavDestination.PANTRY,
-                    onClick = { viewModel.selectNav(MainNavDestination.PANTRY) }
+                    helpMessage = "Active items grouped into Expired, This Month, Next Month, and Safe.",
+                    onShowHelp = viewModel::showHelp,
+                    onClick = { viewModel.selectNav(MainNavDestination.PANTRY) },
+                    modifier = Modifier.weight(1f)
+                )
+                BottomTabItem(
+                    label = "Prices",
+                    icon = Icons.Rounded.ShowChart,
+                    selected = currentNav == MainNavDestination.PRICES,
+                    helpMessage = "Tracks grocery spend, personal inflation, shrinkflation, and cheapest store per item.",
+                    onShowHelp = viewModel::showHelp,
+                    onClick = { viewModel.selectNav(MainNavDestination.PRICES) },
+                    modifier = Modifier.weight(1f)
                 )
                 BottomTabItem(
                     label = "History",
                     icon = Icons.Rounded.History,
                     selected = currentNav == MainNavDestination.HISTORY,
-                    onClick = { viewModel.selectNav(MainNavDestination.HISTORY) }
+                    helpMessage = "Consumed items for one-tap restocking. Price history stays saved.",
+                    onShowHelp = viewModel::showHelp,
+                    onClick = { viewModel.selectNav(MainNavDestination.HISTORY) },
+                    modifier = Modifier.weight(1f)
                 )
                 BottomTabItem(
                     label = "Settings",
                     icon = Icons.Rounded.Settings,
                     selected = currentNav == MainNavDestination.SETTINGS,
-                    onClick = { viewModel.selectNav(MainNavDestination.SETTINGS) }
+                    helpMessage = "Customize reminders, Light/Dark theme, Camera OCR, Storage Sections, and JSON backups.",
+                    onShowHelp = viewModel::showHelp,
+                    onClick = { viewModel.selectNav(MainNavDestination.SETTINGS) },
+                    modifier = Modifier.weight(1f)
                 )
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .shadow(6.dp, CircleShape)
-                        .clip(CircleShape)
-                        .background(palette.blue)
-                        .iosPressable(scaleDown = 0.92f) { viewModel.openAddSheet() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Add Item",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
+                if (currentNav == MainNavDestination.PANTRY) {
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 4.dp, end = 4.dp)
+                            .size(44.dp)
+                            .shadow(6.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(palette.blue)
+                            .iosPressableWithHelp(
+                                scaleDown = 0.92f,
+                                helpTitle = "Add Item (+)",
+                                helpMessage = "Opens Add Item to log expiry date, storage, quantity, and optional price. Visible only on Pantry.",
+                                onShowHelp = viewModel::showHelp
+                            ) { viewModel.openAddSheet() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Add Item",
+                            tint = Color.White,
+                            modifier = Modifier.size(25.dp)
+                        )
+                    }
                 }
             }
         }
@@ -364,6 +428,8 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
                 expiryInputMode = settings.expiryInputMode,
                 cameraScannerEnabled = settings.cameraScannerEnabled,
                 storageSections = settings.storageSections,
+                knownStores = knownStores,
+                priceEntries = priceEntries,
                 onDismiss = viewModel::closeEntrySheet,
                 onKeyChange = viewModel::updateEntryKey,
                 onNameChange = viewModel::updateEntryName,
@@ -378,6 +444,11 @@ private fun EatSoonRoot(viewModel: MainViewModel) {
                 onOpenScanner = viewModel::openScanner,
                 onStorageChange = viewModel::updateEntryStorage,
                 onPriceChange = viewModel::updateEntryPrice,
+                onPriceModeChange = viewModel::updatePriceMode,
+                onPackSizeChange = viewModel::updatePackSize,
+                onPackUnitChange = viewModel::updatePackUnit,
+                onStoreNameChange = viewModel::updateStoreName,
+                onPurchasedDateChange = viewModel::updatePurchasedDate,
                 onQtyDecrement = viewModel::decrementEntryQty,
                 onQtyIncrement = viewModel::incrementEntryQty,
                 onNotesChange = viewModel::updateEntryNotes,
@@ -438,14 +509,23 @@ private fun BottomTabItem(
     label: String,
     icon: ImageVector,
     selected: Boolean,
-    onClick: () -> Unit
+    helpMessage: String,
+    onShowHelp: (HelpHint) -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = EatSoonTheme.palette
     val tint = if (selected) palette.blue else palette.textSecondary
     Column(
-        modifier = Modifier
-            .iosPressable(scaleDown = 0.94f, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier = modifier
+            .iosPressableWithHelp(
+                scaleDown = 0.94f,
+                helpTitle = label,
+                helpMessage = helpMessage,
+                onShowHelp = onShowHelp,
+                onClick = onClick
+            )
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -453,12 +533,13 @@ private fun BottomTabItem(
             imageVector = icon,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(22.dp)
         )
         Text(
             text = label,
             fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
             color = tint
         )
     }

@@ -25,8 +25,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CenterFocusWeak
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -34,7 +37,11 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,13 +56,21 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.eatsoon.app.data.local.PriceEntryWithProduct
 import com.eatsoon.app.data.local.ProductEntity
 import com.eatsoon.app.data.preferences.ExpiryInputMode
 import com.eatsoon.app.domain.expiry.ExpiryCalculator
+import com.eatsoon.app.domain.normalize.ProductNameNormalizer
+import com.eatsoon.app.domain.price.FeedbackTone
+import com.eatsoon.app.domain.price.PriceAnalytics
+import com.eatsoon.app.domain.price.PriceMode
 import com.eatsoon.app.ui.DateEntryKind
 import com.eatsoon.app.ui.EntrySheetState
 import com.eatsoon.app.ui.components.CupertinoDayMonthYearPicker
 import com.eatsoon.app.ui.components.CupertinoMonthYearPicker
+import com.eatsoon.app.ui.components.FloatingHelpCard
+import com.eatsoon.app.ui.components.HelpHint
+import com.eatsoon.app.ui.components.iosPressableWithHelp
 import com.eatsoon.app.ui.theme.EatSoonTheme
 import com.eatsoon.app.ui.theme.iosPressable
 import java.time.LocalDate
@@ -68,6 +83,8 @@ fun EntrySheet(
     expiryInputMode: ExpiryInputMode,
     cameraScannerEnabled: Boolean,
     storageSections: List<String>,
+    knownStores: List<String>,
+    priceEntries: List<PriceEntryWithProduct>,
     onDismiss: () -> Unit,
     onKeyChange: (String) -> Unit,
     onNameChange: (String) -> Unit,
@@ -82,6 +99,11 @@ fun EntrySheet(
     onOpenScanner: () -> Unit,
     onStorageChange: (String) -> Unit,
     onPriceChange: (String) -> Unit,
+    onPriceModeChange: (PriceMode) -> Unit,
+    onPackSizeChange: (String) -> Unit,
+    onPackUnitChange: (String) -> Unit,
+    onStoreNameChange: (String) -> Unit,
+    onPurchasedDateChange: (String) -> Unit,
     onQtyDecrement: () -> Unit,
     onQtyIncrement: () -> Unit,
     onNotesChange: (String) -> Unit,
@@ -91,6 +113,10 @@ fun EntrySheet(
 ) {
     val palette = EatSoonTheme.palette
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var localHelpHint by remember { mutableStateOf<HelpHint?>(null) }
+    var unitMenuExpanded by remember { mutableStateOf(false) }
+    var storeFieldFocused by remember { mutableStateOf(false) }
+    val showHelp: (HelpHint) -> Unit = { localHelpHint = it }
     val currentYear = YearMonth.now().year
     val isMfgMode = state.dateEntryKind == DateEntryKind.MFG_PLUS_LIFE
     val activeMmYyText = if (isMfgMode) state.mfgMmYyText else state.mmYyText
@@ -185,6 +211,16 @@ fun EntrySheet(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                if (localHelpHint != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .iosPressable { localHelpHint = null }
+                    ) {
+                        FloatingHelpCard(hint = localHelpHint!!)
+                    }
+                }
+
                 if (state.savedFlash != null) {
                     Box(
                         modifier = Modifier
@@ -768,72 +804,6 @@ fun EntrySheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(text = "Price", fontSize = 15.sp, color = palette.textPrimary)
-                        val currencySymbol = remember {
-                            runCatching { java.util.Currency.getInstance(java.util.Locale.getDefault()).symbol }
-                                .getOrNull()?.takeIf { it.isNotBlank() } ?: "₹"
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.pill)
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = currencySymbol,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = palette.textSecondary,
-                                modifier = Modifier.padding(end = 4.dp)
-                            )
-                            Box(modifier = Modifier.width(86.dp)) {
-                                if (state.priceText.isEmpty()) {
-                                    Text(
-                                        text = "Optional",
-                                        fontSize = 15.sp,
-                                        color = palette.textTertiary
-                                    )
-                                }
-                                BasicTextField(
-                                    value = state.priceText,
-                                    onValueChange = onPriceChange,
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    textStyle = TextStyle(
-                                        color = palette.textPrimary,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    cursorBrush = SolidColor(palette.blue),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
-                    if (state.priceError != null) {
-                        Text(
-                            text = state.priceError,
-                            fontSize = 12.sp,
-                            color = palette.red,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-                        )
-                    }
-
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = palette.divider,
-                        modifier = Modifier.padding(start = 16.dp)
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -852,7 +822,12 @@ fun EntrySheet(
                                     .size(30.dp)
                                     .clip(CircleShape)
                                     .background(palette.card)
-                                    .iosPressable(enabled = state.quantity > 1) { onQtyDecrement() },
+                                    .iosPressableWithHelp(
+                                        enabled = state.quantity > 1,
+                                        helpTitle = "Decrease Quantity",
+                                        helpMessage = "Subtracts 1 pack (minimum 1).",
+                                        onShowHelp = showHelp
+                                    ) { onQtyDecrement() },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -876,7 +851,11 @@ fun EntrySheet(
                                     .size(30.dp)
                                     .clip(CircleShape)
                                     .background(palette.card)
-                                    .iosPressable { onQtyIncrement() },
+                                    .iosPressableWithHelp(
+                                        helpTitle = "Increase Quantity",
+                                        helpMessage = "Adds 1 identical pack. Used with Per Pack / Total for accurate unit price.",
+                                        onShowHelp = showHelp
+                                    ) { onQtyIncrement() },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -884,6 +863,429 @@ fun EntrySheet(
                                     contentDescription = "Increase quantity",
                                     tint = palette.textPrimary,
                                     modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Price & Purchase Details Card
+                val normQueryName = ProductNameNormalizer.normalize(state.name)
+                val productPriceHistory = remember(priceEntries, normQueryName) {
+                    if (normQueryName.isEmpty()) emptyList()
+                    else priceEntries.filter { it.normalizedName == normQueryName }
+                }
+                val liveFeedback = remember(
+                    state.priceText, state.priceMode, state.quantity,
+                    state.packSizeText, state.packUnit, productPriceHistory, state.editId
+                ) {
+                    PriceAnalytics.computeLiveFeedback(
+                        rawPriceText = state.priceText,
+                        priceMode = state.priceMode,
+                        quantity = state.quantity,
+                        rawPackSizeText = state.packSizeText,
+                        packUnit = state.packUnit,
+                        previousEntries = productPriceHistory,
+                        excludeInventoryItemId = state.editId
+                    )
+                }
+                val currencySymbol = remember { PriceAnalytics.currencySymbol() }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "PRICE & PURCHASE DETAILS",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.5.sp,
+                            color = palette.textSecondary
+                        )
+                        Text(
+                            text = "Optional",
+                            fontSize = 12.sp,
+                            color = palette.textTertiary
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(palette.card)
+                    ) {
+                        // Price input + Per Pack | Total toggle
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.pill)
+                                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        text = currencySymbol,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.textSecondary,
+                                        modifier = Modifier.padding(end = 5.dp)
+                                    )
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        if (state.priceText.isEmpty()) {
+                                            Text("0.00", fontSize = 16.sp, color = palette.textTertiary)
+                                        }
+                                        BasicTextField(
+                                            value = state.priceText,
+                                            onValueChange = onPriceChange,
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            textStyle = TextStyle(
+                                                color = palette.textPrimary,
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            cursorBrush = SolidColor(palette.blue),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(palette.pill)
+                                        .padding(2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    PriceMode.entries.forEach { pm ->
+                                        val active = state.priceMode == pm
+                                        val helpMsg = if (pm == PriceMode.PER_PACK) {
+                                            "Price you entered is for ONE packet. Example: Qty 2 and ₹68 stores ₹68/pack and ₹136 total."
+                                        } else {
+                                            "Price you entered is for ALL packets combined. Example: Qty 2 and ₹136 divides by 2 and stores ₹68/pack."
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(7.dp))
+                                                .background(if (active) palette.segActive else Color.Transparent)
+                                                .iosPressableWithHelp(
+                                                    helpTitle = pm.label,
+                                                    helpMessage = helpMsg,
+                                                    onShowHelp = showHelp
+                                                ) { onPriceModeChange(pm) }
+                                                .padding(horizontal = 9.dp, vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = pm.label,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                color = if (active) palette.textPrimary else palette.textSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (liveFeedback != null) {
+                                if (state.quantity > 1 && liveFeedback.perPackPrice > 0.0) {
+                                    Text(
+                                        text = "Stores ${ExpiryCalculator.formatPrice(liveFeedback.perPackPrice)}/pack · Total paid ${ExpiryCalculator.formatPrice(liveFeedback.totalPaid)}",
+                                        fontSize = 11.sp,
+                                        color = palette.textSecondary,
+                                        style = TextStyle(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                                val fbBg = when (liveFeedback.tone) {
+                                    FeedbackTone.RED -> palette.redBg
+                                    FeedbackTone.ORANGE -> palette.orangeBg
+                                    FeedbackTone.GREEN -> palette.greenBg
+                                    FeedbackTone.NEUTRAL -> palette.pill
+                                }
+                                val fbFg = when (liveFeedback.tone) {
+                                    FeedbackTone.RED -> palette.red
+                                    FeedbackTone.ORANGE -> palette.orangeText
+                                    FeedbackTone.GREEN -> palette.greenText
+                                    FeedbackTone.NEUTRAL -> palette.textSecondary
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(fbBg)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = liveFeedback.text,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = fbFg,
+                                        lineHeight = 16.sp,
+                                        style = TextStyle(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                            }
+                            if (state.priceError != null) {
+                                Text(text = state.priceError, fontSize = 12.sp, color = palette.red)
+                            }
+                        }
+
+                        HorizontalDivider(thickness = 0.5.dp, color = palette.divider, modifier = Modifier.padding(start = 16.dp))
+
+                        // Pack Size (amount + unit dropdown)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .iosPressableWithHelp(
+                                    helpTitle = "Pack Size",
+                                    helpMessage = "Weight, volume, or count inside ONE packet (e.g. 500 g, 1 L). Keeps comparisons fair and catches shrinkflation.",
+                                    onShowHelp = showHelp
+                                ) {}
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(text = "Pack Size", fontSize = 15.sp, color = palette.textPrimary)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(78.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(palette.pill)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (state.packSizeText.isEmpty()) {
+                                        Text("e.g. 500", fontSize = 13.sp, color = palette.textTertiary)
+                                    }
+                                    BasicTextField(
+                                        value = state.packSizeText,
+                                        onValueChange = onPackSizeChange,
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        textStyle = TextStyle(
+                                            color = palette.textPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        cursorBrush = SolidColor(palette.blue),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                Box {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(palette.pill)
+                                            .iosPressable { unitMenuExpanded = true }
+                                            .padding(horizontal = 11.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            text = "${state.packUnit} ▾",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = palette.textPrimary
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = unitMenuExpanded,
+                                        onDismissRequest = { unitMenuExpanded = false }
+                                    ) {
+                                        PriceAnalytics.PACK_UNITS.forEach { u ->
+                                            DropdownMenuItem(
+                                                text = { Text(u) },
+                                                onClick = {
+                                                    onPackUnitChange(u)
+                                                    unitMenuExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(thickness = 0.5.dp, color = palette.divider, modifier = Modifier.padding(start = 16.dp))
+
+                        // Store Name (text input with live autofill suggestions)
+                        val trimmedStore = state.storeName.trim()
+                        val storeMatches = remember(knownStores, trimmedStore) {
+                            if (trimmedStore.isEmpty()) knownStores.take(5)
+                            else knownStores.filter { it.contains(trimmedStore, ignoreCase = true) }.take(5)
+                        }
+                        val exactStoreMatch = storeMatches.any { it.equals(trimmedStore, ignoreCase = true) }
+
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Store",
+                                    fontSize = 15.sp,
+                                    color = palette.textPrimary,
+                                    modifier = Modifier.iosPressableWithHelp(
+                                        helpTitle = "Store",
+                                        helpMessage = "Type a shop name to filter past stores, or enter a new one. Powers cheapest-store comparison in Prices.",
+                                        onShowHelp = showHelp
+                                    ) {}
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(palette.pill)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        if (state.storeName.isEmpty()) {
+                                            Text("Type store name...", fontSize = 14.sp, color = palette.textTertiary)
+                                        }
+                                        BasicTextField(
+                                            value = state.storeName,
+                                            onValueChange = onStoreNameChange,
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                                            textStyle = TextStyle(
+                                                color = palette.textPrimary,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            cursorBrush = SolidColor(palette.blue),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onFocusChanged { storeFieldFocused = it.isFocused }
+                                        )
+                                    }
+                                    if (state.storeName.isNotEmpty()) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Clear store",
+                                            tint = palette.textSecondary,
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .iosPressable { onStoreNameChange("") }
+                                        )
+                                    }
+                                }
+                            }
+                            if (storeFieldFocused && (storeMatches.isNotEmpty() || trimmedStore.isNotEmpty())) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(palette.background.copy(alpha = 0.7f))
+                                ) {
+                                    storeMatches.forEach { suggestion ->
+                                        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    onStoreNameChange(suggestion)
+                                                    storeFieldFocused = false
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(suggestion, fontSize = 13.sp, color = palette.textPrimary, fontWeight = FontWeight.Medium)
+                                            Text("Previous", fontSize = 11.sp, color = palette.textTertiary)
+                                        }
+                                    }
+                                    if (trimmedStore.isNotEmpty() && !exactStoreMatch) {
+                                        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    onStoreNameChange(trimmedStore)
+                                                    storeFieldFocused = false
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("Use \"$trimmedStore\"", fontSize = 13.sp, color = palette.blue, fontWeight = FontWeight.Medium)
+                                            Text("New store", fontSize = 11.sp, color = palette.blue)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(thickness = 0.5.dp, color = palette.divider, modifier = Modifier.padding(start = 16.dp))
+
+                        // Editable Purchased Date (DD/MM/YY)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 11.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Purchased",
+                                    fontSize = 15.sp,
+                                    color = palette.textPrimary,
+                                    modifier = Modifier.iosPressableWithHelp(
+                                        helpTitle = "Purchased Date",
+                                        helpMessage = "Date you bought this item (DD/MM/YY). Defaults to today so Monthly Spend bars stay accurate.",
+                                        onShowHelp = showHelp
+                                    ) {}
+                                )
+                                val pTfv = TextFieldValue(
+                                    text = state.purchasedDateText,
+                                    selection = TextRange(state.purchasedDateText.length)
+                                )
+                                BasicTextField(
+                                    value = pTfv,
+                                    onValueChange = { onPurchasedDateChange(it.text) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    textStyle = TextStyle(
+                                        color = palette.blue,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.End,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    cursorBrush = SolidColor(palette.blue),
+                                    modifier = Modifier.width(96.dp)
+                                )
+                            }
+                            if (state.purchasedDateError != null) {
+                                Text(
+                                    text = state.purchasedDateError,
+                                    fontSize = 12.sp,
+                                    color = palette.red,
+                                    modifier = Modifier.padding(top = 4.dp)
                                 )
                             }
                         }
@@ -917,15 +1319,20 @@ fun EntrySheet(
 
                 // Bottom Primary / Secondary Action
                 if (state.editId == null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(palette.blueBg)
-                            .iosPressable(enabled = !state.isSaving) { onSave(true) }
-                            .padding(vertical = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.blueBg)
+                        .iosPressableWithHelp(
+                            enabled = !state.isSaving,
+                            helpTitle = "Save & Add Another",
+                            helpMessage = "Saves this item and clears the form (keeping your Store) for fast back-to-back grocery entry.",
+                            onShowHelp = showHelp
+                        ) { onSave(true) }
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                         Text(
                             text = "Save & Add Another",
                             fontSize = 16.sp,
