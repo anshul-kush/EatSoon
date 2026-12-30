@@ -4,12 +4,16 @@ import androidx.room.withTransaction
 import com.eatsoon.app.data.local.AppDatabase
 import com.eatsoon.app.data.local.InventoryItemEntity
 import com.eatsoon.app.data.local.InventoryItemWithProduct
+import com.eatsoon.app.data.local.PriceEntryEntity
+import com.eatsoon.app.data.local.PriceEntryWithProduct
 import com.eatsoon.app.data.local.ProductEntity
 import com.eatsoon.app.domain.expiry.ExpiryCalculator
 import com.eatsoon.app.domain.key.ItemKeyGenerator
 import com.eatsoon.app.domain.normalize.ProductNameNormalizer
+import com.eatsoon.app.domain.price.PriceAnalytics
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 data class UndoAction(
@@ -20,10 +24,16 @@ data class UndoAction(
 class InventoryRepository(private val database: AppDatabase) {
     private val productDao = database.productDao()
     private val inventoryDao = database.inventoryDao()
+    private val priceEntryDao = database.priceEntryDao()
 
     val activeItemsFlow: Flow<List<InventoryItemWithProduct>> = inventoryDao.observeActiveWithProduct()
     val historyItemsFlow: Flow<List<InventoryItemWithProduct>> = inventoryDao.observeHistoryWithProduct()
     val productsFlow: Flow<List<ProductEntity>> = productDao.observeAll()
+    val priceEntriesFlow: Flow<List<PriceEntryWithProduct>> = priceEntryDao.observeAllWithProduct()
+    val storesFlow: Flow<List<String>> = priceEntryDao.observeDistinctStores()
+
+    suspend fun getPriceEntryForItem(itemId: String): PriceEntryEntity? =
+        priceEntryDao.findByInventoryItemId(itemId)
 
     suspend fun searchProductSuggestions(rawQuery: String): List<ProductEntity> {
         val norm = ProductNameNormalizer.normalize(rawQuery)
@@ -46,7 +56,11 @@ class InventoryRepository(private val database: AppDatabase) {
         price: Double?,
         quantity: Int,
         storageTag: String?,
-        notes: String
+        notes: String,
+        packSize: Double? = null,
+        packUnit: String? = null,
+        storeName: String? = null,
+        purchasedAtIso: String = LocalDate.now().toString()
     ): Result<String> = runCatching {
         val display = ProductNameNormalizer.cleanDisplay(rawName)
         val normalized = ProductNameNormalizer.normalize(rawName)
@@ -56,9 +70,16 @@ class InventoryRepository(private val database: AppDatabase) {
             "Invalid day for the selected month."
         }
         require(price == null || (price.isFinite() && price >= 0.0)) { "Price cannot be negative." }
+        require(packSize == null || (packSize.isFinite() && packSize > 0.0)) { "Pack size must be greater than 0." }
 
         val cleanStorage = storageTag?.takeIf { it.isNotBlank() && it != "None" }
+        val cleanUnit = if (packSize != null) packUnit?.trim()?.takeIf { it.isNotEmpty() } else null
+        val cleanStore = storeName?.trim()?.replace(Regex("\\s+"), " ")?.takeIf { it.isNotEmpty() }
+        val cleanQty = quantity.coerceAtLeast(1)
         val nowIso = Instant.now().toString()
+        val positivePrice = price?.takeIf { it > 0.0 }
+        val validPurchaseDate = runCatching { LocalDate.parse(purchasedAtIso).toString() }
+            .getOrElse { LocalDate.now().toString() }
 
         database.withTransaction {
             val cleanedKeyInput = ItemKeyGenerator.cleanKey(rawItemKey)
@@ -77,6 +98,8 @@ class InventoryRepository(private val database: AppDatabase) {
                 existingProduct.copy(
                     usageCount = if (editId == null) existingProduct.usageCount + 1 else existingProduct.usageCount,
                     defaultStorage = cleanStorage ?: existingProduct.defaultStorage,
+                    defaultUnit = cleanUnit ?: existingProduct.defaultUnit,
+                    defaultPackSize = packSize ?: existingProduct.defaultPackSize,
                     lastUsedAt = nowIso
                 ).also { productDao.update(it) }
             } else {
@@ -86,11 +109,13 @@ class InventoryRepository(private val database: AppDatabase) {
                     normalizedName = normalized,
                     usageCount = 1,
                     defaultStorage = cleanStorage,
+                    defaultUnit = cleanUnit,
+                    defaultPackSize = packSize,
                     lastUsedAt = nowIso
                 ).also { productDao.upsert(it) }
             }
 
-            if (editId != null) {
+            val savedItemId = if (editId != null) {
                 val existing = inventoryDao.findById(editId) ?: error("Item not found.")
                 inventoryDao.update(
                     existing.copy(
@@ -99,23 +124,25 @@ class InventoryRepository(private val database: AppDatabase) {
                         expiryYear = expiryYear,
                         expiryMonth = expiryMonth,
                         expiryDay = expiryDay,
-                        price = price,
-                        quantity = quantity.coerceAtLeast(1),
+                        price = positivePrice,
+                        quantity = cleanQty,
                         storageTag = cleanStorage,
                         notes = notes.trim()
                     )
                 )
+                existing.id
             } else {
+                val newId = UUID.randomUUID().toString()
                 inventoryDao.upsert(
                     InventoryItemEntity(
-                        id = UUID.randomUUID().toString(),
+                        id = newId,
                         itemKey = finalKey,
                         productId = product.id,
                         expiryYear = expiryYear,
                         expiryMonth = expiryMonth,
                         expiryDay = expiryDay,
-                        price = price,
-                        quantity = quantity.coerceAtLeast(1),
+                        price = positivePrice,
+                        quantity = cleanQty,
                         storageTag = cleanStorage,
                         notes = notes.trim(),
                         status = InventoryItemEntity.STATUS_ACTIVE,
@@ -123,6 +150,51 @@ class InventoryRepository(private val database: AppDatabase) {
                         archivedAt = null
                     )
                 )
+                newId
+            }
+
+            // Sync append-only price history (update linked entry on Edit; no bogus duplicates!)
+            val linkedPrice = priceEntryDao.findByInventoryItemId(savedItemId)
+            if (positivePrice != null) {
+                val normalizedPrice = PriceAnalytics.normalizeUnit(packSize, cleanUnit, positivePrice).pricePerBaseUnit
+                if (linkedPrice != null) {
+                    priceEntryDao.update(
+                        linkedPrice.copy(
+                            productId = product.id,
+                            purchasedAt = validPurchaseDate,
+                            unitPricePaid = positivePrice,
+                            quantity = cleanQty,
+                            totalPaid = positivePrice * cleanQty,
+                            packSize = packSize,
+                            packUnit = cleanUnit,
+                            normalizedUnitPrice = normalizedPrice,
+                            storeName = cleanStore,
+                            sectionTag = cleanStorage,
+                            notes = notes.trim()
+                        )
+                    )
+                } else {
+                    priceEntryDao.upsert(
+                        PriceEntryEntity(
+                            id = UUID.randomUUID().toString(),
+                            productId = product.id,
+                            inventoryItemId = savedItemId,
+                            purchasedAt = validPurchaseDate,
+                            unitPricePaid = positivePrice,
+                            quantity = cleanQty,
+                            totalPaid = positivePrice * cleanQty,
+                            packSize = packSize,
+                            packUnit = cleanUnit,
+                            normalizedUnitPrice = normalizedPrice,
+                            storeName = cleanStore,
+                            sectionTag = cleanStorage,
+                            notes = notes.trim(),
+                            createdAt = nowIso
+                        )
+                    )
+                }
+            } else if (editId != null && linkedPrice != null) {
+                priceEntryDao.deleteById(linkedPrice.id)
             }
             finalKey
         }
@@ -196,6 +268,7 @@ class InventoryRepository(private val database: AppDatabase) {
         database.withTransaction {
             inventoryDao.clearStorageTag(section)
             productDao.clearDefaultStorage(section)
+            priceEntryDao.clearSectionTag(section)
         }
     }
 }
